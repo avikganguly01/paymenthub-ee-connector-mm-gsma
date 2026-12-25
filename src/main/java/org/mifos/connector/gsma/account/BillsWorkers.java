@@ -24,6 +24,7 @@ import org.apache.camel.support.DefaultExchange;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.gsma.dto.Bill;
 import org.mifos.connector.common.gsma.dto.BillPaymentDTO;
+import org.mifos.connector.gsma.zeebe.JobVariables;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,7 +59,7 @@ public class BillsWorkers {
             Map<String, Object> variables = job.getVariablesAsMap();
 
             Exchange exchange = new DefaultExchange(camelContext);
-            exchange.setProperty(CORRELATION_ID, variables.get("transactionId"));
+            exchange.setProperty(CORRELATION_ID, JobVariables.requiredAsText(variables, "transactionId"));
             exchange.setProperty(CHANNEL_REQUEST, variables.get("channelRequest"));
 
             exchange.setProperty(BILLS_ACTION, "payment");

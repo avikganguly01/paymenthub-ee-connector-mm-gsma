@@ -36,6 +36,7 @@ import org.mifos.connector.gsma.config.ConnectorCamelProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.util.Assert;
 
 @Component
 public class LinksRoute extends RouteBuilder {
@@ -97,9 +98,11 @@ public class LinksRoute extends RouteBuilder {
          */
         from("rest:PUT:/links/callback/{id}").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
                 .json(JsonLibrary.Jackson, RequestStateDTO.class).process(exchange -> {
-                    exchange.setProperty(CORRELATION_ID, exchange.getIn().getHeader("id"));
-                    exchange.setProperty(TRANSACTION_CORRELATION_ID, exchange.getIn().getHeader("id"));
-                    // or it would go on to the provider as a request header
+                    String id = exchange.getIn().getHeader("id", String.class);
+                    // our IDs have only these
+                    Assert.isTrue(id.matches("[\\w-]+"), "Not one of our IDs");
+                    exchange.setProperty(CORRELATION_ID, id);
+                    exchange.setProperty(TRANSACTION_CORRELATION_ID, id);
                     exchange.getIn().removeHeader("id");
                 }).choice().when(exchange -> exchange.getIn().getBody(RequestStateDTO.class).getStatus().equals("completed"))
                 .setProperty(LINK_CREATE_FAILED, constant(false)).setProperty(RESPONSE_OBJECT_TYPE, constant("links"))

@@ -79,7 +79,7 @@ abstract class GsmaRecording {
         Stream.of(TOKENS, PROVIDER, CHANNEL).forEach(WireMockServer::start);
     }
 
-    /** The connector remembers the IDs of earlier transactions, so each test has its own. */
+    /** Each test has its own, so that one test's requests and messages aren't taken for another's. */
     final String transactionId = "tx-" + TESTS.incrementAndGet();
     /** The ID that the provider or channel gives this transaction. */
     final String serverId = "server-" + transactionId;

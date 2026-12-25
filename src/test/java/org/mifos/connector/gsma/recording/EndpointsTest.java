@@ -237,7 +237,7 @@ class EndpointsTest extends GsmaRecording {
     // Callbacks
 
     /**
-     * Has the step send its request, so that the connector knows the provider's ID.
+     * Has the step send its request, as it has before a callback comes.
      *
      * @return the ID the step sent
      */
@@ -396,7 +396,7 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @Test
-    void everyMessageHasAnIdAndWaits5Minutes() {
+    void everyMessageHasAnIdAndWaits15Minutes() {
         answer(PROVIDER, 400, REFUSAL);
         answer(CHANNEL, 200, state(COMPLETED));
         List.of("checkAccountStatus", "billsPayment", "createAccountLink", "quote-gsma-payer", "initiateTransfer", "transactionState")
@@ -409,6 +409,6 @@ class EndpointsTest extends GsmaRecording {
         assertThat(ZEEBE.messages())
                 .extracting(message -> message.name() + " " + message.messageId() + " " + message.timeToLive().toSeconds())
                 .containsOnly(Stream.of("accountStatus", "transferResponse", "linkResponse", "gsmaQuoteResponse", "transfer-message")
-                        .map(name -> name + " " + transactionId + "-" + name + " 300").toArray(String[]::new));
+                        .map(name -> name + " " + transactionId + "-" + name + " 900").toArray(String[]::new));
     }
 }

@@ -35,6 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.util.Assert;
 
 @Component
 public class BillsRoute extends RouteBuilder {
@@ -133,7 +134,10 @@ public class BillsRoute extends RouteBuilder {
          */
         from("rest:PUT:/bills/payment/callback/{id}").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
                 .json(JsonLibrary.Jackson, RequestStateDTO.class).process(exchange -> {
-                    exchange.setProperty(TRANSACTION_ID, exchange.getIn().getHeader("id"));
+                    String id = exchange.getIn().getHeader("id", String.class);
+                    // our IDs have only these
+                    Assert.isTrue(id.matches("[\\w-]+"), "Not one of our IDs");
+                    exchange.setProperty(TRANSACTION_ID, id);
                 }).choice().when(exchange -> exchange.getIn().getBody(RequestStateDTO.class).getStatus().equals("completed"))
                 .setProperty(TRANSACTION_FAILED, constant(false)).otherwise()
                 .process(exchange -> exchange.setProperty(ERROR_INFORMATION,

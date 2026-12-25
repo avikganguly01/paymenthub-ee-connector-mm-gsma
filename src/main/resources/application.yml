@@ -13,7 +13,8 @@ zeebe:
     max-execution-threads: 100
     number-of-workers: 8
     evenly-allocated-max-jobs: "#{${zeebe.client.max-execution-threads} / ${zeebe.client.number-of-workers}}"
-    ttl: 300000
+    # longer than the 5 minutes of a job, so that a job that runs again still finds its message there
+    ttl: 900000
   broker:
     contactpoint: "127.0.0.1:26500"
 

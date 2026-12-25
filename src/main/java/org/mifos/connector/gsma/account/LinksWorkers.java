@@ -21,6 +21,7 @@ import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.gsma.dto.GsmaParty;
 import org.mifos.connector.common.gsma.dto.LinksDTO;
 import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
+import org.mifos.connector.gsma.zeebe.JobVariables;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,8 +57,9 @@ public class LinksWorkers {
             variables.put(LINK_CREATION_COUNT, 1 + (Integer) variables.getOrDefault(LINK_CREATION_COUNT, -1));
 
             Exchange exchange = new DefaultExchange(camelContext);
-            exchange.setProperty(CORRELATION_ID, variables.get("transactionId"));
-            exchange.setProperty(TRANSACTION_CORRELATION_ID, variables.get("transactionId"));
+            String transactionId = JobVariables.requiredAsText(variables, "transactionId");
+            exchange.setProperty(CORRELATION_ID, transactionId);
+            exchange.setProperty(TRANSACTION_CORRELATION_ID, transactionId);
             exchange.setProperty(CHANNEL_REQUEST, variables.get("channelRequest"));
             exchange.setProperty(IS_RTP_REQUEST, variables.get(IS_RTP_REQUEST));
 

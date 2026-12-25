@@ -84,9 +84,7 @@ class WorkersTest extends GsmaRecording {
         assertThat(messages()).containsExactly("transferResponse " + transactionId);
     }
 
-    // starts anew afterwards, or what the connector remembered here would stay for the other tests
     @Test
-    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     void today_aTransferThatGetsNoIdCountsAsSent() {
         answer(CHANNEL, 200, "{\"status\":\"pending\"}");
 
@@ -137,7 +135,7 @@ class WorkersTest extends GsmaRecording {
 
     // transactionState
 
-    /** Sends the transfer, as a check only asks channel about one that was sent. */
+    /** Sends the transfer first, as a workflow does before a check. */
     private Map<String, Object> sentTransfer() {
         answer(CHANNEL, 200, state("\"status\":\"pending\""));
         run("initiateTransfer", job());
@@ -534,13 +532,12 @@ class WorkersTest extends GsmaRecording {
     @CsvSource({ "billsPayment, the transaction's, https://gsma.example/bills/payment/callback/the transaction's",
             "createAccountLink, the transaction's, https://gsma.example/links/callback/the transaction's", "createDebitMandate, , ",
             "quote-gsma-payer, , ", "initiateTransfer, the transaction's, " })
-    void today_onlyTwoStepsSendAnIdAndACallbackAddress(String jobType, String id, String callback) {
+    void today_notEveryStepSendsAnIdAndACallbackAddress(String jobType, String id, String callback) {
         run(jobType, job());
 
         LoggedRequest sent = requests(jobType.equals("initiateTransfer") ? CHANNEL : PROVIDER).getFirst();
         String correlationId = sent.getHeader("X-CorrelationID");
-        assertThat(correlationId == null ? null
-                : correlationId.replace(transactionId, "the transaction's").replaceAll("[0-9a-f-]{36}", "a random one")).isEqualTo(id);
+        assertThat(correlationId == null ? null : correlationId.replace(transactionId, "the transaction's")).isEqualTo(id);
         String address = sent.getHeader("X-Callback-URL");
         assertThat(address == null ? null : address.replace(transactionId, "the transaction's")).isEqualTo(callback);
     }
