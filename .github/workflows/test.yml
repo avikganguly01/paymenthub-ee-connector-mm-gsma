@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-core
-          ref: lite
+          ref: camel-local
           path: core
       # Removed afterwards: Spotless in this project would check core's files too.
       - name: Publish core to the local Maven repository
