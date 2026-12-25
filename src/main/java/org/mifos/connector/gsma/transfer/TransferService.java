@@ -1,22 +1,22 @@
 package org.mifos.connector.gsma.transfer;
 
-import static org.mifos.connector.gsma.camel.config.CamelProperties.CURRENCY_PAIR;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.CURRENCY_PAIR_RATE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.GSMA_CHANNEL_REQUEST;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.QUOTE_ID;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.QUOTE_REFERENCE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.RECEIVING_AMOUNT;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.RECEIVING_CURRENCY;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.SENDER_AMOUNT;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.SENDER_CURRENCY;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.SERVER_CORRELATION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.STATUS_AVAILABLE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_STATUS;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSACTION_FAILED;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSFER_RETRY_COUNT;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.TRANSFER_RESPONSE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.CURRENCY_PAIR;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.CURRENCY_PAIR_RATE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.ERROR_INFORMATION;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.GSMA_CHANNEL_REQUEST;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.QUOTE_ID;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.QUOTE_REFERENCE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.RECEIVING_AMOUNT;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.RECEIVING_CURRENCY;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.SENDER_AMOUNT;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.SENDER_CURRENCY;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.SERVER_CORRELATION;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.STATUS_AVAILABLE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_ID;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_STATUS;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;

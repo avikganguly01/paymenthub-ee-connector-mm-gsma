@@ -1,0 +1,18 @@
+package org.mifos.connector.gsma.config;
+
+import jakarta.validation.constraints.NotNull;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+/**
+ * The {@code camel.*} settings. The names stay, because deployments set them.
+ *
+ * @param host
+ *            the address of this connector, which the provider is told for its callbacks
+ * @param disableSsl
+ *            when true, no certificate is checked on calls to the provider and to channel
+ */
+@Validated
+@ConfigurationProperties(prefix = "camel")
+public record ConnectorProperties(@NotNull String host, @NotNull Boolean disableSsl) {
+}

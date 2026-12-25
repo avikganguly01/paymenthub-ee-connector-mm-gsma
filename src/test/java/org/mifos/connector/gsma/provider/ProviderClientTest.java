@@ -30,7 +30,7 @@ import org.mifos.connector.common.gsma.dto.LinksDTO;
 import org.mifos.connector.common.worker.CannotRetryException;
 import org.mifos.connector.common.worker.TransactionFailedException;
 import org.mifos.connector.common.worker.TryAgainException;
-import org.mifos.connector.gsma.config.ConnectorCamelProperties;
+import org.mifos.connector.gsma.config.ConnectorProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.mifos.connector.gsma.provider.ProviderClient.Answer;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -67,7 +67,7 @@ class ProviderClientTest {
         String host = PROVIDER.baseUrl();
         GsmaProperties gsma = new GsmaProperties(new GsmaProperties.Api(host + "/mm", "/accounts", ""),
                 new GsmaProperties.Auth(host + "/token", "made-up-key", "made-up-secret"));
-        ConnectorCamelProperties camel = new ConnectorCamelProperties("", 0, false);
+        ConnectorProperties camel = new ConnectorProperties("", false);
         var json = new GsmaConnectorApplication().objectMapper();
         return new ProviderClient(gsma, camel, new AccessTokens(gsma, camel, json), json);
     }

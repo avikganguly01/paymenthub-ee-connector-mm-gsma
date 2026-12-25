@@ -1,14 +1,14 @@
 package org.mifos.connector.gsma.account;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.GSMA_CHANNEL_REQUEST;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.GSMA_QUOTE_FAILED;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.QUOTE_ID;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.QUOTE_REFERENCE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.QUOTE_RETRY_COUNT;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.GSMA_QUOTE_RESPONSE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.ERROR_INFORMATION;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.GSMA_CHANNEL_REQUEST;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.GSMA_QUOTE_FAILED;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.QUOTE_ID;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.QUOTE_REFERENCE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_ID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;

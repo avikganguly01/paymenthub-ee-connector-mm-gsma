@@ -1,11 +1,11 @@
 package org.mifos.connector.gsma.account;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.SERVER_CORRELATION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.BILLS_STATUS_ERROR;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSFER_RETRY_COUNT;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.ERROR_INFORMATION;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.SERVER_CORRELATION;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_ID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -24,7 +24,7 @@ import org.mifos.connector.common.mojaloop.dto.MoneyData;
 import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
 import org.mifos.connector.common.worker.JobVariables;
 import org.mifos.connector.common.worker.TryAgainException;
-import org.mifos.connector.gsma.config.ConnectorCamelProperties;
+import org.mifos.connector.gsma.config.ConnectorProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.mifos.connector.gsma.provider.ProviderClient;
 import org.mifos.connector.gsma.provider.ProviderClient.Answer;
@@ -49,12 +49,12 @@ public class BillService {
     private final String callback;
 
     public BillService(ProviderClient provider, WorkflowMessages workflowMessages, ObjectMapper objectMapper, GsmaProperties gsma,
-            ConnectorCamelProperties camel) {
+            ConnectorProperties connector) {
         this.provider = provider;
         this.workflowMessages = workflowMessages;
         this.objectMapper = objectMapper;
         this.account = gsma.api().account() + "/{identifierType}/{identifier}";
-        this.callback = camel.host() + "/bills/payment/callback/";
+        this.callback = connector.host() + "/bills/payment/callback/";
     }
 
     public String bills(String identifierType, String identifier) {

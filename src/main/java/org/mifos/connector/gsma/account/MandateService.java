@@ -1,9 +1,9 @@
 package org.mifos.connector.gsma.account;
 
-import static org.mifos.connector.gsma.camel.config.CamelProperties.MANDATE_CREATE_FAILED;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.MANDATE_REFERENCE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.NUMBER_OF_PAYMENTS;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.MANDATE_CREATE_FAILED;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.MANDATE_REFERENCE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_ID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,7 +27,7 @@ import org.springframework.util.StringUtils;
 @Component
 public class MandateService {
 
-    static final int DEFAULT_PAYMENTS = 10;
+    public static final int DEFAULT_PAYMENTS = 10;
 
     private final ProviderClient provider;
     private final ObjectMapper objectMapper;

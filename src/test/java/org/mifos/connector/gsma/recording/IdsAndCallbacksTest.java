@@ -17,9 +17,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mifos.connector.common.worker.WorkerHarness.Message;
 import org.mifos.connector.common.worker.WorkerHarness.Outcome;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
@@ -30,7 +30,7 @@ class IdsAndCallbacksTest extends GsmaRecording {
     private static final String PENDING = "\"status\":\"pending\"";
     private static final String FAILED = "\"status\":\"failed\",\"error\":" + REFUSAL;
 
-    @Value("${camel.server-port}")
+    @LocalServerPort
     private int port;
 
     private int callBack(String path, String state) {

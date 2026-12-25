@@ -10,20 +10,20 @@ import org.mifos.connector.common.mojaloop.dto.Party;
 import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
 import org.mifos.connector.common.worker.CannotRetryException;
 import org.mifos.connector.common.worker.JobVariables;
-import org.mifos.connector.gsma.camel.config.CamelProperties;
+import org.mifos.connector.gsma.zeebe.ZeebeVariables;
 import org.springframework.util.StringUtils;
 
 /** Reads what bills, links and mandates are made from. A request that lacks something is never sent. */
-final class PaymentRequest {
+public final class PaymentRequest {
 
     private PaymentRequest() {}
 
     static TransactionChannelRequestDTO read(ObjectMapper json, Map<String, Object> variables) {
-        return read(json, JobVariables.requiredText(variables, CamelProperties.CHANNEL_REQUEST), TransactionChannelRequestDTO.class);
+        return read(json, JobVariables.requiredText(variables, ZeebeVariables.CHANNEL_REQUEST), TransactionChannelRequestDTO.class);
     }
 
     @SuppressWarnings("checkstyle:AvoidHidingCauseException") // its text can quote the request
-    static <T> T read(ObjectMapper json, String request, Class<T> type) {
+    public static <T> T read(ObjectMapper json, String request, Class<T> type) {
         try {
             T value = json.readValue(request, type);
             if (value != null) {

@@ -1,10 +1,10 @@
 package org.mifos.connector.gsma.zeebe;
 
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSACTION_FAILED;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSFER_STATE;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.TRANSFER_MESSAGE;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.TRANSFER_RESPONSE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.ERROR_INFORMATION;
 
 import io.camunda.zeebe.client.ZeebeClient;
 import io.camunda.zeebe.client.api.command.ClientStatusException;

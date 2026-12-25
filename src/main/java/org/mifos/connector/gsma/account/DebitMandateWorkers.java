@@ -1,7 +1,7 @@
 package org.mifos.connector.gsma.account;
 
 import static org.mifos.connector.common.worker.StepHandler.moneyStep;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.MANDATE_CREATE_FAILED;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.MANDATE_CREATE_FAILED;
 
 import io.camunda.zeebe.client.ZeebeClient;
 import jakarta.annotation.PostConstruct;

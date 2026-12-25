@@ -19,7 +19,7 @@ import org.mifos.connector.common.webclient.RestClients;
 import org.mifos.connector.common.worker.CannotRetryException;
 import org.mifos.connector.common.worker.TransactionFailedException;
 import org.mifos.connector.common.worker.TryAgainException;
-import org.mifos.connector.gsma.config.ConnectorCamelProperties;
+import org.mifos.connector.gsma.config.ConnectorProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
@@ -88,15 +88,15 @@ public class ProviderClient {
         }
     }
 
-    public ProviderClient(GsmaProperties gsma, ConnectorCamelProperties camel, AccessTokens tokens, ObjectMapper json) {
-        this.http = http(camel);
+    public ProviderClient(GsmaProperties gsma, ConnectorProperties connector, AccessTokens tokens, ObjectMapper json) {
+        this.http = http(connector);
         this.host = gsma.api().host();
         this.tokens = tokens;
         this.json = json;
     }
 
-    static RestClient http(ConnectorCamelProperties camel) {
-        return (camel.disableSsl() ? RestClients.builder(RestClients.trustAll(), false) : RestClients.builder()).build();
+    static RestClient http(ConnectorProperties connector) {
+        return (connector.disableSsl() ? RestClients.builder(RestClients.trustAll(), false) : RestClients.builder()).build();
     }
 
     /** For a String the body as it is. */

@@ -14,9 +14,7 @@ import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.camunda.zeebe.client.ZeebeClient;
-import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -28,7 +26,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -42,14 +39,11 @@ import org.springframework.core.env.Environment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
-import org.springframework.util.ClassUtils;
 import org.springframework.web.util.UriUtils;
 
 /**
  * Runs the whole connector with a stand-in for Zeebe and one each for the provider, its token endpoint and channel. The
- * tests record what the connector sends, answers and tells the workflow. They were made from the Camel routes, so that
- * replacing those can be shown to change nothing, and must not depend on Camel to compile. A test whose name starts
- * with today_ records something that is meant to change.
+ * tests record what the connector sends, answers and tells the workflow.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "camel.host=https://gsma.example",
         "gsma.auth.client-key=key", "gsma.auth.client-secret=secret" })
@@ -103,27 +97,10 @@ abstract class GsmaRecording {
     }
 
     @DynamicPropertySource
-    static void hostsAndPort(DynamicPropertyRegistry registry) {
-        int port = freePort();
-        registry.add("camel.server-port", () -> port);
+    static void hosts(DynamicPropertyRegistry registry) {
         registry.add("gsma.auth.host", () -> TOKENS.baseUrl() + "/token");
         registry.add("gsma.api.host", () -> PROVIDER.baseUrl() + "/mm");
         registry.add("gsma.api.channel", () -> "https://localhost:" + CHANNEL.httpsPort());
-    }
-
-    /**
-     * A port that is free on all addresses, and not one that an outgoing connection may take before the start. Spring's
-     * TestSocketUtils looks at localhost only, and the start of another connector has failed on a port it chose.
-     */
-    private static int freePort() {
-        while (true) {
-            int port = ThreadLocalRandom.current().nextInt(10_000, 30_000);
-            try (ServerSocket socket = new ServerSocket(port)) {
-                return socket.getLocalPort();
-            } catch (IOException taken) {
-                // try another one
-            }
-        }
     }
 
     @BeforeEach
@@ -153,15 +130,14 @@ abstract class GsmaRecording {
 
     /** Sends a request to the connector. */
     HttpResponse<String> send(String method, String path, String body, String... headers) {
-        // the connector's paths are on Camel's own port, and on Spring's once Camel is gone
-        String port = ClassUtils.isPresent("org.apache.camel.CamelContext", null) ? "camel.server-port" : "local.server.port";
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + environment.getRequiredProperty(port) + path))
+        HttpRequest.Builder request = HttpRequest
+                .newBuilder(URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + path))
                 .method(method, HttpRequest.BodyPublishers.ofString(body));
         if (!body.isEmpty()) {
             request.header("Content-Type", "application/json");
         }
         for (int i = 0; i < headers.length; i += 2) {
-            request.header(headers[i], headers[i + 1]);
+            request.setHeader(headers[i], headers[i + 1]);
         }
         try {
             return CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());

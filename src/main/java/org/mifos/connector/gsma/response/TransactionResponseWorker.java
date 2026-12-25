@@ -1,9 +1,9 @@
 package org.mifos.connector.gsma.response;
 
 import static org.mifos.connector.common.worker.StepHandler.step;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_OBJECT;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_OBJECT_AVAILABLE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_ID;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_OBJECT;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_OBJECT_AVAILABLE;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;

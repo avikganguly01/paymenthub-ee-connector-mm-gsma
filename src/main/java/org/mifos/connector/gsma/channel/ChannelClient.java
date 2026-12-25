@@ -12,7 +12,7 @@ import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.common.webclient.RestClients;
 import org.mifos.connector.common.worker.TransactionFailedException;
 import org.mifos.connector.common.worker.TryAgainException;
-import org.mifos.connector.gsma.config.ConnectorCamelProperties;
+import org.mifos.connector.gsma.config.ConnectorProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,8 +56,8 @@ public class ChannelClient {
         }
     }
 
-    public ChannelClient(GsmaProperties gsma, ConnectorCamelProperties camel, ObjectMapper json) {
-        this.http = (camel.disableSsl() ? RestClients.builder(RestClients.trustAll(), false) : RestClients.builder())
+    public ChannelClient(GsmaProperties gsma, ConnectorProperties connector, ObjectMapper json) {
+        this.http = (connector.disableSsl() ? RestClients.builder(RestClients.trustAll(), false) : RestClients.builder())
                 .baseUrl(gsma.api().channel()).build();
         this.json = json;
     }

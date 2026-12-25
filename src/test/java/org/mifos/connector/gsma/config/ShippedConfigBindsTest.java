@@ -26,7 +26,7 @@ import org.springframework.context.annotation.Configuration;
 class ShippedConfigBindsTest {
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties({ GsmaProperties.class, ConnectorCamelProperties.class, ZeebeProperties.class })
+    @EnableConfigurationProperties({ GsmaProperties.class, ConnectorProperties.class, ZeebeProperties.class })
     static class AllRecords {}
 
     @Configuration(proxyBeanMethods = false)
@@ -34,7 +34,7 @@ class ShippedConfigBindsTest {
     static class OnlyGsma {}
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties(ConnectorCamelProperties.class)
+    @EnableConfigurationProperties(ConnectorProperties.class)
     static class OnlyCamel {}
 
     @Configuration(proxyBeanMethods = false)
@@ -65,8 +65,7 @@ class ShippedConfigBindsTest {
             assertThat(gsma.auth().host()).isEqualTo("https://sandbox.mobilemoneyapi.io/v1/oauth/accesstoken");
             assertThat(gsma.auth().clientKey()).isNotEmpty();
             assertThat(gsma.auth().clientSecret()).isNotEmpty();
-            ConnectorCamelProperties camel = context.getBean(ConnectorCamelProperties.class);
-            assertThat(camel.serverPort()).isEqualTo(5000);
+            ConnectorProperties camel = context.getBean(ConnectorProperties.class);
             assertThat(camel.disableSsl()).isTrue();
             assertThat(camel.host()).isNotEmpty();
             ZeebeProperties zeebe = context.getBean(ZeebeProperties.class);
@@ -77,20 +76,22 @@ class ShippedConfigBindsTest {
     }
 
     @Test
+    void thePathsAreOnPortAndHealthOn8080() {
+        withShippedYaml().run(context -> {
+            assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("5000");
+            assertThat(context.getEnvironment().getProperty("management.server.port")).isEqualTo("8080");
+        });
+        withShippedYaml().withPropertyValues("PORT=6000")
+                .run(context -> assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("6000"));
+    }
+
+    @Test
     void everyRecordRefusesToStartWhenItsSectionIsMissing() {
         ONE_RECORD_EACH.forEach((prefix, configuration) -> runner().withUserConfiguration(configuration).run(context -> {
             assertThat(context).as("context with nothing configured under '%s'", prefix).hasFailed();
             assertThat(context.getStartupFailure()).as("failure for '%s'", prefix).hasStackTraceContaining("BindValidationException")
                     .hasStackTraceContaining("Binding validation errors on " + prefix);
         }));
-    }
-
-    @Test
-    void aValueSetToNothingOnANumberFieldStopsStartup() {
-        withShippedYaml().withUserConfiguration(OnlyCamel.class).withPropertyValues("camel.server-port=").run(context -> {
-            assertThat(context).hasFailed();
-            assertThat(context.getStartupFailure()).hasStackTraceContaining("Binding validation errors on camel");
-        });
     }
 
     @Test
@@ -105,7 +106,7 @@ class ShippedConfigBindsTest {
     void aValueSetToNothingOnAStringFieldIsAcceptedJustAsItWasBefore() {
         withShippedYaml().withUserConfiguration(OnlyCamel.class).withPropertyValues("camel.host=").run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(ConnectorCamelProperties.class).host()).isEmpty();
+            assertThat(context.getBean(ConnectorProperties.class).host()).isEmpty();
         });
     }
 }

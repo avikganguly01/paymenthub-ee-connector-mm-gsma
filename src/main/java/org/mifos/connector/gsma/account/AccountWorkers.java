@@ -1,11 +1,11 @@
 package org.mifos.connector.gsma.account;
 
 import static org.mifos.connector.common.worker.StepHandler.step;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.PARTY_LOOKUP_FAILED;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.PAYEE_LOOKUP_RETRY_COUNT;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.ACCOUNT_STATUS;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.ERROR_INFORMATION;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_ID;
 
 import io.camunda.zeebe.client.ZeebeClient;
 import jakarta.annotation.PostConstruct;

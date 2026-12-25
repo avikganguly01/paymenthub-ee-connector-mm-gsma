@@ -8,7 +8,11 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.web.filter.UrlHandlerFilter;
 
 @SpringBootApplication
 @ConfigurationPropertiesScan("org.mifos.connector.gsma.config")
@@ -26,6 +30,18 @@ public class GsmaConnectorApplication {
         return objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL)
                 .configure(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY, true)
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    }
+
+    /** An identifier can have a slash, sent as %2F, which Tomcat refuses by itself. */
+    @Bean
+    public WebServerFactoryCustomizer<TomcatServletWebServerFactory> slashInIdentifier() {
+        return server -> server.addConnectorCustomizers(connector -> connector.setEncodedSolidusHandling("passthrough"));
+    }
+
+    /** A path with a slash at the end is the same path. */
+    @Bean
+    public FilterRegistrationBean<UrlHandlerFilter> trailingSlash() {
+        return new FilterRegistrationBean<>(UrlHandlerFilter.trailingSlashHandler("/**").wrapRequest().build());
     }
 
 }

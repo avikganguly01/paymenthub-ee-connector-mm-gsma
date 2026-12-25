@@ -17,7 +17,6 @@ import org.springframework.web.client.RestClient;
 
 class EndpointsTest extends GsmaRecording {
 
-    private static final String STACK_TRACE = "text/plain\n<stack trace>";
     private static final String ACCOUNT = "/MSISDN/%2B27710101999";
     private static final String MANDATE = "/account/debitmandate" + ACCOUNT;
     private static final String REVERSAL = "/transaction/reverse/client-1";
@@ -34,7 +33,7 @@ class EndpointsTest extends GsmaRecording {
 
     /** Status, and if there is a body, its content type and the body on a new line. */
     private static String describe(HttpResponse<String> response) {
-        String body = response.body().replaceFirst("(?s)^[\\w.]+Exception\\b.*\n\tat .*", "<stack trace>");
+        String body = response.body();
         return response.statusCode()
                 + (body.isEmpty() ? "" : " " + response.headers().firstValue("Content-Type").orElse(null) + sorted(body));
     }
@@ -59,8 +58,8 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @Test
-    void today_theRootHasNoContentType() {
-        assertThat(get("/")).isEqualTo("200 null\nGET Good");
+    void theRootAnswersInPlainText() {
+        assertThat(get("/")).isEqualTo("200 text/plain\nGET Good");
     }
 
     @Test
@@ -379,8 +378,8 @@ class EndpointsTest extends GsmaRecording {
     @ParameterizedTest
     @CsvSource({ "POST, /bills/payment", "POST, /links", "POST, /account/debitmandate/msisdn/1", "PUT, /bills/payment/callback/client-1",
             "PUT, /links/callback/client-1" })
-    void today_brokenJsonIsAnsweredWithAStackTrace(String method, String path) {
-        assertThat(describe(send(method, path, "{\"payer\":"))).isEqualTo("500 " + STACK_TRACE);
+    void brokenJsonIsAnsweredWithAnEmpty500(String method, String path) {
+        assertThat(describe(send(method, path, "{\"payer\":"))).isEqualTo("500");
         assertThat(received()).isEmpty();
     }
 

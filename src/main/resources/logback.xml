@@ -14,7 +14,9 @@
 
     <logger name="org" level="INFO"/>
     <logger name="io" level="INFO"/>
-    <logger name="org.apache.camel.component.undertow" level="TRACE"/>
+    <!-- these two write the address of a request they can't serve, and an address can name a customer -->
+    <logger name="org.springframework.web.servlet.PageNotFound" level="ERROR"/>
+    <logger name="org.apache.coyote.http11.Http11Processor" level="WARN"/>
 
     <root level="DEBUG">
         <appender-ref ref="CONSOLE"/>

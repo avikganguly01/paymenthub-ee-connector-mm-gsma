@@ -1,12 +1,26 @@
+server:
+  port: ${PORT:5000}
+
 camel:
-  server-port: ${PORT:5000}
   disable-ssl: true
   host: "https://webhook.site/0d1bcf85-f42a-462e-809f-b1d4dca2a0cc" # Host URL for callback
-  springboot:
-    main-run-controller: true
-  dataformat:
-    jackson:
-      auto-discover-object-mapper: true
+
+spring:
+  mvc:
+    # off, so that a body reaches the paths as it was sent, whatever its Content-Type says
+    formcontent:
+      filter:
+        enabled: false
+  servlet:
+    multipart:
+      enabled: false
+  web:
+    resources:
+      add-mappings: false # there are no files to serve
+
+# read only with security.jws.enable=true: no path here asks for a signature
+jws:
+  exception-endpoints: "/"
 
 zeebe:
   client:
@@ -29,6 +43,8 @@ gsma:
     channel: https://paymenthub-ee-connector-channel:8443
 
 management:
+  server:
+    port: 8080
   endpoint:
     health:
       probes:

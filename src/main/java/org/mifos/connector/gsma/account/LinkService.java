@@ -1,13 +1,13 @@
 package org.mifos.connector.gsma.account;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.IS_RTP_REQUEST;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.LINK_REFERENCE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.LINK_CREATE_FAILED;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.LINK_CREATION_COUNT;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.LINK_RESPONSE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.ERROR_INFORMATION;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.IS_RTP_REQUEST;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.LINK_REFERENCE;
+import static org.mifos.connector.gsma.zeebe.ZeebeVariables.TRANSACTION_ID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,7 +19,7 @@ import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
 import org.mifos.connector.common.worker.JobVariables;
 import org.mifos.connector.common.worker.TryAgainException;
-import org.mifos.connector.gsma.config.ConnectorCamelProperties;
+import org.mifos.connector.gsma.config.ConnectorProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.mifos.connector.gsma.provider.ProviderClient;
 import org.mifos.connector.gsma.provider.ProviderClient.Answer;
@@ -39,12 +39,12 @@ public class LinkService {
     private final String callback;
 
     public LinkService(ProviderClient provider, WorkflowMessages workflowMessages, ObjectMapper objectMapper, GsmaProperties gsma,
-            ConnectorCamelProperties camel) {
+            ConnectorProperties connector) {
         this.provider = provider;
         this.workflowMessages = workflowMessages;
         this.objectMapper = objectMapper;
         this.account = gsma.api().account();
-        this.callback = camel.host() + "/links/callback/";
+        this.callback = connector.host() + "/links/callback/";
     }
 
     /** Adds the payee to the payer's account or, if the payee asks for the money, the payer to the payee's. */
