@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import org.apache.tomcat.util.buf.EncodedSolidusHandling;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
@@ -35,7 +36,8 @@ public class GsmaConnectorApplication {
     /** An identifier can have a slash, sent as %2F, which Tomcat refuses by itself. */
     @Bean
     public WebServerFactoryCustomizer<TomcatServletWebServerFactory> slashInIdentifier() {
-        return server -> server.addConnectorCustomizers(connector -> connector.setEncodedSolidusHandling("passthrough"));
+        return server -> server
+                .addConnectorCustomizers(connector -> connector.setEncodedSolidusHandling(EncodedSolidusHandling.PASS_THROUGH.getValue()));
     }
 
     /** A path with a slash at the end is the same path. */

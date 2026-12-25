@@ -34,7 +34,7 @@ the outcome to the workflow so it can move on.
 Upgrade `paymenthub-ee-connector-channel` before this connector. This connector sends a deposit again when the answer
 was unclear, with the same `X-CorrelationID`. That is safe only if channel recognises the repeat. Keep channel's check
 for repeats on (`redis.idempotency.enabled`). With `redis.idempotency.store=memory`, a restart of channel forgets the
-IDs.
+IDs. With `security.jws.enable=true` channel checks no repeats: see "Repeating a request" in its README.
 
 ## How a step fails
 
@@ -96,11 +96,12 @@ connect and 30 seconds for an answer, and are not sent again or redirected.
 | `PUT /bills/payment/callback/{id}` | the provider's callback for a bill payment | `CallbackController`, `BillService` |
 | `PUT /links/callback/{id}` | the provider's callback for a link | `CallbackController`, `LinkService` |
 
-The body of a request is read as JSON whatever its `Content-Type` says.
+The body of a request is read as JSON whatever its `Content-Type` says. A request whose address and headers are over 8 KB
+together is answered with 400, and the log has nothing about it.
 
 The `X-CorrelationID` of `POST /bills/payment` and `POST /links` is best a UUID. The provider's callback for an ID with
 any other character than letters, digits, `-` and `_` (a `.` or a `/`, for example) is answered with 500, so the
-provider repeats it.
+provider repeats it. Of an ID with a `;`, only the part before it is read.
 
 If the provider calls a bill payment a duplicate and has no result yet, `POST /bills/payment` answers 202 with the
 provider's error object as its body. It means: accepted earlier, result later.
