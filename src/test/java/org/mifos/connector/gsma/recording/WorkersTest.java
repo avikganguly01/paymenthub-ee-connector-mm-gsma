@@ -3,10 +3,8 @@ package org.mifos.connector.gsma.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -16,9 +14,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mifos.connector.common.gsma.dto.ErrorDTO;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
-import org.mifos.connector.common.worker.WorkerHarness.Message;
 import org.mifos.connector.common.worker.WorkerHarness.Outcome;
 import org.mifos.connector.common.worker.WorkerHarness.Started;
+import org.springframework.boot.json.JsonParserFactory;
 import org.springframework.test.annotation.DirtiesContext;
 
 class WorkersTest extends GsmaRecording {
@@ -35,15 +33,30 @@ class WorkersTest extends GsmaRecording {
     @CsvSource({ "initiateTransfer, transactionId", "initiatePayeeDeposit, transactionId", "initiatePayeeDeposit, gsmaChannelRequest",
             "initiateIntTransfer, gsmaChannelRequest", "transactionState, gsmaChannelRequest", "payeeProcess, channelRequest" })
     void aMissingVariableStopsTheJobBeforeAnythingIsSent(String jobType, String variable) {
-        Map<String, Object> job = job();
-        job.remove(variable);
-
-        Outcome outcome = run(jobType, job);
+        Outcome outcome = run(jobType, job(variable, null));
 
         assertThat(outcome.retriesLeft()).isZero();
         assertThat(outcome.message()).contains("Zeebe variable '" + variable + "' is missing");
         assertThat(received()).isEmpty();
         assertThat(messages()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "checkAccountStatus", "createAccountLink" })
+    void today_withoutIsRtpRequestTheJobStops(String jobType) {
+        stopsAndTellsNobody(jobType, job("isRtpRequest", null));
+        assertThat(received()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "initiateTransfer", "billsPayment", "createAccountLink", "createDebitMandate" })
+    void aRequestWithoutAnAnswerIsSentOnce(String jobType) {
+        noAnswer(PROVIDER, ".*");
+        noAnswer(CHANNEL, ".*");
+
+        run(jobType, job());
+
+        assertThat(received()).hasSize(1);
     }
 
     // Transfers, sent to channel
@@ -53,10 +66,7 @@ class WorkersTest extends GsmaRecording {
     @ValueSource(strings = "bluebank")
     void aTransferIsSentToThePayeesBank(String tenant) {
         answer(CHANNEL, 200, state("\"status\":\"pending\""));
-        Map<String, Object> job = job();
-        if (tenant != null) {
-            job.put("payeeTenantId", tenant);
-        }
+        Map<String, Object> job = job("payeeTenantId", tenant);
 
         assertThat(after("initiateTransfer", job))
                 .isEqualTo(with(job, "payeeTenantId", tenant, "paymentTransferRetry", -1, "transactionFailed", false));
@@ -71,6 +81,16 @@ class WorkersTest extends GsmaRecording {
         Map<String, Object> job = job("payeeTenantId", "bluebank");
 
         assertThat(after("initiateTransfer", job)).isEqualTo(with(job, "paymentTransferRetry", -1, "transactionFailed", false));
+        assertThat(messages()).containsExactly("transferResponse " + transactionId);
+    }
+
+    // starts anew afterwards, or a callback with an unknown ID would find this transaction
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    void today_aTransferThatGetsNoIdCountsAsSent() {
+        answer(CHANNEL, 200, "{\"status\":\"pending\"}");
+
+        assertThat(after("initiateTransfer", job())).containsEntry("transactionFailed", false);
         assertThat(messages()).containsExactly("transferResponse " + transactionId);
     }
 
@@ -89,17 +109,12 @@ class WorkersTest extends GsmaRecording {
         assertThat(ZEEBE.messages().getLast().variables()).containsEntry("transactionFailed", false);
     }
 
-    @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = "bluebank")
-    void anInternationalTransferSetsTheRetryCounter(String tenant) {
+    @Test
+    void anInternationalTransferSetsTheRetryCounter() {
         answer(CHANNEL, 200, state("\"status\":\"pending\""));
-        Map<String, Object> job = job("quoteId", "q-1", "quoteReference", "quote-1");
-        if (tenant != null) {
-            job.put("payeeTenantId", tenant);
-        }
+        Map<String, Object> job = job("payeeTenantId", "bluebank", "quoteId", "q-1", "quoteReference", "quote-1");
 
-        assertThat(completed("initiateIntTransfer", job)).isEqualTo(with(job, "payeeTenantId", tenant, "paymentTransferRetry", -1));
+        assertThat(completed("initiateIntTransfer", job)).isEqualTo(with(job, "paymentTransferRetry", -1));
     }
 
     @Test
@@ -108,7 +123,7 @@ class WorkersTest extends GsmaRecording {
 
         assertThat(completed("initiatePayeeDeposit", job()))
                 .isEqualTo(job("paymentTransferRetry", -1, "receivingAmount", "1800.50", "receivingCurrency", "ZAR", "senderAmount",
-                        "100.10", "senderCurrency", "USD", "currencyPair", "USD/ZAR", "currencyPairRate", "17.98"));
+                        "55.20", "senderCurrency", "EUR", "currencyPair", "EUR/ZAR", "currencyPairRate", "32.62"));
     }
 
     @ParameterizedTest
@@ -158,7 +173,10 @@ class WorkersTest extends GsmaRecording {
         Map<String, Object> job = sentTransfer();
         answer(CHANNEL, 200, state("\"status\":\"failed\",\"error\":" + REFUSAL));
 
-        assertThat(withoutErrorText(after("transactionState", job))).isEqualTo(
+        Map<String, Object> variables = after("transactionState", job);
+
+        assertThat(variables.get("errorInformation")).isNotNull();
+        assertThat(withoutErrorText(variables)).isEqualTo(
                 with(job, "paymentTransferRetry", 2, "statusAvailable", true, "transactionStatus", "failed", "transactionFailed", true));
         assertThat(messages()).containsExactly("transferResponse " + transactionId);
     }
@@ -194,10 +212,7 @@ class WorkersTest extends GsmaRecording {
 
     @Test
     void today_theCheckStopsIfNoTransferWasSent() {
-        Map<String, Object> job = job();
-        job.remove("serverCorrelationId");
-
-        stopsAndTellsNobody("transactionState", job);
+        stopsAndTellsNobody("transactionState", job("serverCorrelationId", null));
         assertThat(received()).isEmpty();
     }
 
@@ -245,18 +260,23 @@ class WorkersTest extends GsmaRecording {
     }
 
     /**
-     * What the error text says today is in {@link #today_theErrorTextDiffersFromStepToStep}; later there is a code too.
+     * {@link #today_theErrorTextDiffersFromStepToStep} has the texts. Core's StepHandler will set both variables in any
+     * step.
      */
     private static Map<String, Object> withoutErrorText(Map<String, Object> variables) {
         variables.keySet().removeAll(List.of("errorCode", "errorInformation"));
         return variables;
     }
 
-    private void isReportedAsFailed(Step step, int status, String body) {
+    /** @return the reason that the workflow is given */
+    private Object isReportedAsFailed(Step step, int status, String body) {
         answer(PROVIDER, status, body);
 
-        assertThat(withoutErrorText(after(step.jobType, job()))).isEqualTo(with(counted(step), step.failureFlag, true));
+        Map<String, Object> variables = after(step.jobType, job());
+        Object reason = variables.get("errorInformation");
+        assertThat(withoutErrorText(variables)).isEqualTo(with(counted(step), step.failureFlag, true));
         assertThat(messages()).isEqualTo(announcement(step));
+        return reason;
     }
 
     private static void stopsAndTellsNobody(String jobType, Map<String, Object> job) {
@@ -270,12 +290,12 @@ class WorkersTest extends GsmaRecording {
     @ParameterizedTest
     @EnumSource
     void aRefusalIsReported(Step step) {
-        isReportedAsFailed(step, 400, REFUSAL);
+        assertThat(isReportedAsFailed(step, 400, REFUSAL)).isNotNull();
     }
 
     @ParameterizedTest
     @CsvSource({ "BILLS, 404", "BILLS, 500", "QUOTE, 404", "QUOTE, 500" })
-    void aStepThatMovesNoMoneyReportsAnyErrorOnItsLastTry(Step step, int status) {
+    void aBillCheckOrAQuoteReportsAnErrorInJsonOnItsLastTry(Step step, int status) {
         isReportedAsFailed(step, status, SERVER_ERROR);
     }
 
@@ -292,7 +312,7 @@ class WorkersTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @CsvSource({ "LINK, 200", "LINK, 201", "MANDATE, 200", "MANDATE, 202", "QUOTE, 200" })
+    @CsvSource({ "LINK, 200", "LINK, 201", "MANDATE, 200", "MANDATE, 202", "QUOTE, 200", "QUOTE, 202" })
     void today_onlyOneStatusCountsAsDone(Step step, int status) {
         isReportedAsFailed(step, status,
                 state("\"linkReference\":\"link-1\",\"mandateReference\":\"mandate-1\",\"quotes\":[{\"quoteId\":\"q-1\"}]"));
@@ -310,8 +330,29 @@ class WorkersTest extends GsmaRecording {
         assertThat(messages()).isEmpty();
     }
 
+    @Test
+    void today_anErrorThatIsNotJsonIsNotReported() {
+        answer(PROVIDER, 503, "<html>Unavailable</html>");
+
+        assertThat(after("createAccountLink", job())).isEqualTo(counted(Step.LINK));
+        assertThat(after("quote-gsma-payer", job())).isEqualTo(counted(Step.QUOTE));
+        stopsAndTellsNobody("validateBill", job());
+    }
+
+    @Test
+    void aMandateWithoutAClearAnswerStopsTheJob() {
+        noAnswer(PROVIDER, ".*");
+        stopsAndTellsNobody("createDebitMandate", job());
+
+        answer(PROVIDER, 503, "<html>Unavailable</html>");
+        stopsAndTellsNobody("createDebitMandate", job());
+
+        answer(TOKENS, 401, "{\"errorCode\":\"401\",\"errorMessage\":\"Unknown client\"}");
+        stopsAndTellsNobody("createDebitMandate", job());
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = { "createDebitMandate", "validateBill", "transactionResponse" })
+    @ValueSource(strings = { "validateBill", "transactionResponse" })
     void today_withoutAnAnswerTheJobStops(String jobType) {
         noAnswer(PROVIDER, ".*");
         stopsAndTellsNobody(jobType, job());
@@ -348,10 +389,7 @@ class WorkersTest extends GsmaRecording {
     @CsvSource({ "false, , 0, msisdn/+27710101999, account_id, 24450523", "true, 1, 2, account_id/24450523, msisdn, +27710101999" })
     void aLinkIsRequested(boolean payeeInitiated, Integer count, int newCount, String destination, String sourceType, String source) {
         answer(PROVIDER, 202, state("\"status\":\"pending\""));
-        Map<String, Object> job = job("isRtpRequest", payeeInitiated);
-        if (count != null) {
-            job.put("linkCreationRetryCount", count);
-        }
+        Map<String, Object> job = job("isRtpRequest", payeeInitiated, "linkCreationRetryCount", count);
 
         assertThat(after("createAccountLink", job)).isEqualTo(with(job, "linkCreationRetryCount", newCount));
         assertThat(messages()).isEmpty();
@@ -363,7 +401,7 @@ class WorkersTest extends GsmaRecording {
     @CsvSource({ ", 10", "3, 3" })
     void aMandateIsCreated(Integer payments, int sent) {
         answer(PROVIDER, 201, "{\"mandateReference\":\"mandate-1\"}");
-        Map<String, Object> job = payments == null ? job() : job("numberOfPayments", payments);
+        Map<String, Object> job = job("numberOfPayments", payments);
 
         assertThat(after("createDebitMandate", job)).isEqualTo(with(job, "mandateCreateFailed", false, "mandateReference", "mandate-1"));
         assertThat(received()).containsExactly(toProvider("/accounts/msisdn/+27710101999/debitmandates", """
@@ -397,9 +435,9 @@ class WorkersTest extends GsmaRecording {
         assertThat(messages()).containsExactly("gsmaQuoteResponse " + transactionId);
         assertThat(received()).containsExactly(toProvider("/quotations",
                 """
-                        {"requestDate":"<time>","debitParty":[{"key":"msisdn","value":"+27710101999"}],
-                         "creditParty":[{"key":"accountid","value":"24450523"}],"senderKyc":{"nationality":"ZA","gender":"f"},"requestAmount":"100.10",
-                         "requestCurrency":"USD","type":"inttransfer"}"""));
+                        {"requestDate":"<time>","debitParty":[{"key":"msisdn","value":"+27710202999"}],
+                         "creditParty":[{"key":"accountid","value":"30330303"}],"senderKyc":{"nationality":"ZA","gender":"f"},"requestAmount":"55.20",
+                         "requestCurrency":"EUR","type":"inttransfer"}"""));
     }
 
     @Test
@@ -411,6 +449,15 @@ class WorkersTest extends GsmaRecording {
         assertThat(after("transactionResponse", job()))
                 .isEqualTo(job("transactionObjectAvailable", true, "transactionObject", printed(transaction, GSMATransaction.class)));
         assertThat(received()).containsExactly(toProvider("/responses/" + transactionId), toProvider("/transactions/ref-1"));
+    }
+
+    @Test
+    void today_aLinkThatStartsWithASlashIsAskedForWithTwo() {
+        answer(PROVIDER, 200, "{\"link\":\"/transactions/ref-1\"}");
+
+        run("transactionResponse", job());
+
+        assertThat(received()).last().isEqualTo(toProvider("//transactions/ref-1"));
     }
 
     @ParameterizedTest
@@ -427,10 +474,7 @@ class WorkersTest extends GsmaRecording {
     @ParameterizedTest
     @CsvSource({ "false, , 0", "true, 1, 2" })
     void anyAccountIsFoundWithoutAsking(boolean payeeInitiated, Integer count, int newCount) {
-        Map<String, Object> job = job("isRtpRequest", payeeInitiated);
-        if (count != null) {
-            job.put("payeeAccountStatusRetry", count);
-        }
+        Map<String, Object> job = job("isRtpRequest", payeeInitiated, "payeeAccountStatusRetry", count);
 
         assertThat(after("checkAccountStatus", job)).isEqualTo(with(job, "payeeAccountStatusRetry", newCount, "partyLookupFailed", false));
         assertThat(messages()).containsExactly("accountStatus " + transactionId);
@@ -450,20 +494,23 @@ class WorkersTest extends GsmaRecording {
     void thePayeesWorkflowIsStarted() {
         assertThat(after("payeeProcess", job())).isEqualTo(job());
 
-        assertThat(ZEEBE.started()).hasSize(1);
-        Started started = ZEEBE.started().getFirst();
-        assertThat(started.bpmnProcessId()).isEqualTo("gsma_payee_process");
-        Object quote = started.variables().get("quoteSwitchRequest");
-        assertThat(started.variables()).isEqualTo(job("quoteSwitchRequest", quote));
-        assertThat(quote).extracting("amountType", "amount.amount", "amount.currency", "payer.partyIdInfo.partyIdentifier",
-                "payee.partyIdInfo.partyIdentifier").containsExactly("SEND", "100.10", "USD", "+27710101999", "24450523");
+        String quote = """
+                {"amountType":"SEND","amount":{"amount":"100.10","currency":"USD"},
+                 "payer":{"partyIdInfo":{"partyIdType":"MSISDN","partyIdentifier":"+27710101999","partySubIdOrType":null,"fspId":null},
+                          "merchantClassificationCode":null,"name":null,"personalInfo":null},
+                 "payee":{"partyIdInfo":{"partyIdType":"ACCOUNT_ID","partyIdentifier":"24450523","partySubIdOrType":null,"fspId":null},
+                          "merchantClassificationCode":null,"name":null,"personalInfo":null},
+                 "transactionId":null,"transactionRequestId":null,"quoteId":null,"fees":null,"transactionType":null,
+                 "geoCode":null,"note":null,"expiration":null,"extensionList":null}""";
+        assertThat(ZEEBE.started()).containsExactly(
+                new Started("gsma_payee_process", job("quoteSwitchRequest", JsonParserFactory.getJsonParser().parseMap(quote))));
     }
 
     // The token
 
+    // starts anew afterwards, or the last token would stay for the other tests
     @Test
-    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD) // or the last token would stay for the other
-                                                                         // tests
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     void aTokenIsUsedUntilItExpires() {
         assertThat(tokenSent("token-2", 0)).isEqualTo("Bearer token-2");
         assertThat(tokenSent("token-3", 3600)).isEqualTo("Bearer token-3");
@@ -481,7 +528,7 @@ class WorkersTest extends GsmaRecording {
         return requests(PROVIDER).getLast().getHeader("Authorization");
     }
 
-    // IDs, callback addresses and times to live
+    // IDs and callback addresses
 
     @ParameterizedTest
     @CsvSource({ "billsPayment, the transaction's, https://gsma.example/bills/payment/callback",
@@ -495,21 +542,5 @@ class WorkersTest extends GsmaRecording {
         assertThat(correlationId == null ? null
                 : correlationId.replace(transactionId, "the transaction's").replaceAll("[0-9a-f-]{36}", "a random one")).isEqualTo(id);
         assertThat(sent.getHeader("X-Callback-URL")).isEqualTo(callback);
-    }
-
-    @Test
-    void today_messagesHaveNoIdAndWait30Seconds() {
-        answer(PROVIDER, 400, REFUSAL);
-        List.of("checkAccountStatus", "billsPayment", "createAccountLink", "quote-gsma-payer").forEach(jobType -> run(jobType, job()));
-        List<Message> messages = ZEEBE.messages();
-        Map<String, Object> job = sentTransfer();
-        answer(CHANNEL, 200, state("\"status\":\"completed\""));
-        run("transactionState", job);
-        messages.add(ZEEBE.messages().getFirst());
-
-        assertThat(messages).extracting(Message::messageId).containsOnlyNulls();
-        assertThat(messages.stream().collect(Collectors.toMap(Message::name, Message::timeToLive)))
-                .isEqualTo(Map.of("accountStatus", Duration.ofSeconds(30), "transferResponse", Duration.ofSeconds(30), "linkResponse",
-                        Duration.ofSeconds(30), "gsmaQuoteResponse", Duration.ofSeconds(30), "transfer-message", Duration.ofHours(1)));
     }
 }

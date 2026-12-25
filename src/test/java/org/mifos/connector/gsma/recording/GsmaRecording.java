@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -50,23 +51,25 @@ abstract class GsmaRecording {
     static final WorkerHarness ZEEBE = new WorkerHarness();
     static final WireMockServer TOKENS = new WireMockServer(options().dynamicPort());
     static final WireMockServer PROVIDER = new WireMockServer(options().dynamicPort());
-    static final WireMockServer CHANNEL = new WireMockServer(options().dynamicPort());
+    /** As in a real installation, over HTTPS with a certificate that it signed itself. */
+    static final WireMockServer CHANNEL = new WireMockServer(options().dynamicPort().dynamicHttpsPort());
 
     static final String CHANNEL_REQUEST = """
             {"payer":{"partyIdInfo":{"partyIdType":"MSISDN","partyIdentifier":"+27710101999"}},
              "payee":{"partyIdInfo":{"partyIdType":"ACCOUNT_ID","partyIdentifier":"24450523"}},
              "amount":{"amount":"100.10","currency":"USD"}}""";
+    /** Other values than in CHANNEL_REQUEST, to tell from which of the two a step reads. */
     static final String GSMA_REQUEST = """
-            {"amount":"100.10","currency":"USD","type":"inttransfer","debitParty":[{"key":"msisdn","value":"+27710101999"}],
-             "creditParty":[{"key":"accountid","value":"24450523"}],"senderKyc":{"nationality":"ZA","gender":"f"},
+            {"amount":"55.20","currency":"EUR","type":"transfer","debitParty":[{"key":"msisdn","value":"+27710202999"}],
+             "creditParty":[{"key":"accountid","value":"30330303"}],"senderKyc":{"nationality":"ZA","gender":"f"},
              "requestingLei":"greenbank","receivingLei":"bluebank","internationalTransferInformation":{"receivingAmount":"1800.50",
-             "receivingCurrency":"ZAR","currencyPair":"USD/ZAR","currencyPairRate":"17.98"}}""";
+             "receivingCurrency":"ZAR","currencyPair":"EUR/ZAR","currencyPairRate":"32.62"}}""";
     static final String REFUSAL = """
             {"errorCategory":"BusinessRule","errorCode":"InsufficientFunds","errorDescription":"Not enough money"}""";
     static final String SERVER_ERROR = "{\"status\":500,\"error\":\"Internal Server Error\"}";
 
     private static final ObjectMapper JSON = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
-    /** Headers of any client, the two that have tests of their own, and those Camel copies from an earlier message. */
+    /** Headers that don't count, and the two that have tests of their own. */
     private static final Set<String> NOT_RECORDED = Set.of("host", "user-agent", "accept", "accept-encoding", "connection",
             "content-length", "transfer-encoding", "x-correlationid", "x-callback-url", "identifier", "identifiertype", "correlation",
             "matched-stub-id");
@@ -94,10 +97,13 @@ abstract class GsmaRecording {
         registry.add("camel.server-port", () -> port);
         registry.add("gsma.auth.host", () -> TOKENS.baseUrl() + "/token");
         registry.add("gsma.api.host", () -> PROVIDER.baseUrl() + "/mm");
-        registry.add("gsma.api.channel", CHANNEL::baseUrl);
+        registry.add("gsma.api.channel", () -> "https://localhost:" + CHANNEL.httpsPort());
     }
 
-    /** A port that is free on all addresses, and not one that an outgoing connection may take before the start. */
+    /**
+     * A port that is free on all addresses, and not one that an outgoing connection may take before the start. Spring's
+     * TestSocketUtils looks at localhost only, and the start of another connector has failed on a port it chose.
+     */
     private static int freePort() {
         while (true) {
             int port = ThreadLocalRandom.current().nextInt(10_000, 30_000);
@@ -117,7 +123,7 @@ abstract class GsmaRecording {
     }
 
     static void answerToken(String token, int expiresIn) {
-        answer(TOKENS, "/token.*", 200, "{\"accessToken\":\"" + token + "\",\"expiresIn\":" + expiresIn + "}");
+        answer(TOKENS, "/token", 200, "{\"accessToken\":\"" + token + "\",\"expiresIn\":" + expiresIn + "}");
     }
 
     static void answer(WireMockServer server, int status, String body) {
@@ -138,10 +144,15 @@ abstract class GsmaRecording {
         return "{\"serverCorrelationId\":\"" + serverId + "\"," + more + "}";
     }
 
-    /** The variables of a job. serverCorrelationId is among them so that a step may start to set it. */
+    /**
+     * The variables of a job; null takes one away. serverCorrelationId is among them so that a step may start to set
+     * it.
+     */
     Map<String, Object> job(Object... more) {
-        return with(Map.of("transactionId", transactionId, "channelRequest", CHANNEL_REQUEST, "gsmaChannelRequest", GSMA_REQUEST,
-                "isRtpRequest", false, "serverCorrelationId", serverId), more);
+        Map<String, Object> job = with(Map.of("transactionId", transactionId, "channelRequest", CHANNEL_REQUEST, "gsmaChannelRequest",
+                GSMA_REQUEST, "isRtpRequest", false, "serverCorrelationId", serverId), more);
+        job.values().removeIf(Objects::isNull);
+        return job;
     }
 
     static Map<String, Object> with(Map<String, Object> variables, Object... more) {

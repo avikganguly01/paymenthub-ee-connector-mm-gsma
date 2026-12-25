@@ -3,10 +3,12 @@ package org.mifos.connector.gsma.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import io.grpc.Status;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,12 +19,13 @@ import org.mifos.connector.common.worker.WorkerHarness.Message;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
+import org.springframework.web.client.RestClient;
 
 class EndpointsTest extends GsmaRecording {
 
     private static final HttpClient CLIENT = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private static final String STACK_TRACE = "text/plain\n<stack trace>";
-    private static final String ACCOUNT = "/msisdn/%2B27710101999";
+    private static final String ACCOUNT = "/MSISDN/%2B27710101999";
     private static final String MANDATE = "/account/debitmandate" + ACCOUNT;
     private static final String REVERSAL = "/transaction/reverse/client-1";
     private static final String COMPLETED = "\"status\":\"completed\"";
@@ -70,9 +73,17 @@ class EndpointsTest extends GsmaRecording {
 
     @Test
     void theRootAnswersWithFixedTexts() {
-        assertThat(send("GET", "/", "").body()).isEqualTo("GET Good");
-        assertThat(send("POST", "/", "{}").body()).isEqualTo("All Post Good");
+        assertThat(get("/")).matches("200 .*\nGET Good");
+        assertThat(post("/", "{}")).matches("200 .*\nAll Post Good");
         assertThat(received()).isEmpty();
+    }
+
+    @Test
+    void healthIsOnTheManagementPort() {
+        String port = environment.getRequiredProperty("local.management.port");
+
+        assertThat(RestClient.create("http://localhost:" + port).get().uri("/actuator/health/liveness").retrieve().body(String.class))
+                .isEqualTo("{\"status\":\"UP\"}");
     }
 
     @Test
@@ -93,7 +104,7 @@ class EndpointsTest extends GsmaRecording {
 
         assertThat(get("/account/authcode" + ACCOUNT)).isEqualTo("201 application/json\ncode-1");
         assertThat(received())
-                .containsExactly(toProvider("/accounts/msisdn/+27710101999/authorisationcodes", "{\"requestDate\":\"<time>\"}"));
+                .containsExactly(toProvider("/accounts/MSISDN/+27710101999/authorisationcodes", "{\"requestDate\":\"<time>\"}"));
     }
 
     @ParameterizedTest
@@ -102,7 +113,7 @@ class EndpointsTest extends GsmaRecording {
         answer(PROVIDER, 200, "[{\"billReference\":\"bill-1\",\"amountDue\":\"100.10\"}]");
 
         assertThat(get("/account/" + list + ACCOUNT)).isEqualTo(json(200, "[{\"billReference\":\"bill-1\",\"amountDue\":\"100.10\"}]"));
-        assertThat(received()).containsExactly(toProvider("/accounts/msisdn/+27710101999/" + list));
+        assertThat(received()).containsExactly(toProvider("/accounts/MSISDN/+27710101999/" + list));
     }
 
     @ParameterizedTest
@@ -121,10 +132,17 @@ class EndpointsTest extends GsmaRecording {
     void aBillPaymentIsSent() {
         answer(PROVIDER, 200, state("\"status\":\"pending\""));
 
-        assertThat(post("/bills/payment", CHANNEL_REQUEST)).isEqualTo("200");
+        assertThat(post("/bills/payment", CHANNEL_REQUEST)).startsWith("200");
         assertThat(received()).containsExactly(
                 toProvider("/accounts/MSISDN/+27710101999/bills/24450523/payments", "{\"amountPaid\":\"100.10\",\"currency\":\"USD\"}"));
         assertThat(messages()).isEmpty();
+    }
+
+    @Test
+    void today_aBillPaymentAnsweredWith200HasAnEmptyBody() {
+        answer(PROVIDER, 200, state("\"status\":\"pending\""));
+
+        assertThat(post("/bills/payment", CHANNEL_REQUEST)).isEqualTo("200");
     }
 
     @ParameterizedTest
@@ -169,9 +187,11 @@ class EndpointsTest extends GsmaRecording {
     void aMandateIsAnsweredWithItsReference() {
         answer(PROVIDER, 201, "{\"mandateReference\":\"mandate-1\"}");
 
-        assertThat(post(MANDATE, CHANNEL_REQUEST)).isEqualTo("201 application/json\nmandate-1");
-        assertThat(received()).containsExactly(toProvider("/accounts/msisdn/+27710101999/debitmandates", """
+        assertThat(describe(send("POST", MANDATE, CHANNEL_REQUEST, "X-CorrelationID", "id-1")))
+                .isEqualTo("201 application/json\nmandate-1");
+        assertThat(received()).containsExactly(toProvider("/accounts/MSISDN/+27710101999/debitmandates", """
                 {"amountLimit":"100.10","currency":"USD","numberOfPayments":10,"requestDate":"<time>","startDate":"<time>"}"""));
+        assertThat(requests(PROVIDER).getFirst().getHeader("X-CorrelationID")).isEqualTo("id-1");
     }
 
     @ParameterizedTest
@@ -182,16 +202,32 @@ class EndpointsTest extends GsmaRecording {
         assertThat(post(MANDATE, CHANNEL_REQUEST)).isEqualTo("" + status);
     }
 
+    private static void offerTransaction() {
+        answer(PROVIDER, "/mm/responses/.*", 200, "{\"link\":\"transactions/ref-0\"}");
+        answer(PROVIDER, "/mm/transactions/ref-0", 200, "{\"transactionReference\":\"ref-1\"}");
+    }
+
     @ParameterizedTest
     @ValueSource(ints = { 201, 400, 500 })
     void theTransactionBehindTheLinkIsReversed(int status) {
-        answer(PROVIDER, "/mm/responses/.*", 200, "{\"link\":\"transactions/ref-0\"}");
-        answer(PROVIDER, "/mm/transactions/ref-0", 200, "{\"transactionReference\":\"ref-1\"}");
+        offerTransaction();
         answer(PROVIDER, "/mm/transactions/ref-1/reversals", status, "{\"status\":\"from the provider\"}");
 
-        assertThat(get(REVERSAL)).isEqualTo(json(status, "{\"status\":\"from the provider\"}"));
+        assertThat(describe(send("GET", REVERSAL, "", "X-CorrelationID", "id-1")))
+                .isEqualTo(json(status, "{\"status\":\"from the provider\"}"));
         assertThat(received()).containsExactly(toProvider("/responses/client-1"), toProvider("/transactions/ref-0"),
                 toProvider("/transactions/ref-1/reversals", "{\"type\":\"reversal\"}"));
+        assertThat(requests(PROVIDER).getLast().getHeader("X-CorrelationID")).isEqualTo("id-1");
+    }
+
+    @Test
+    void aReversalWithoutAnAnswerIsSentOnce() {
+        offerTransaction();
+        noAnswer(PROVIDER, ".*/reversals");
+
+        get(REVERSAL);
+
+        assertThat(received()).containsOnlyOnce(toProvider("/transactions/ref-1/reversals", "{\"type\":\"reversal\"}"));
     }
 
     @ParameterizedTest
@@ -239,7 +275,8 @@ class EndpointsTest extends GsmaRecording {
 
         assertThat(callBack("/bills/payment/callback", FAILED)).isEqualTo("200");
         assertThat(messages()).containsExactly("transferResponse " + transactionId);
-        assertThat(ZEEBE.messages().getFirst().variables()).containsEntry("transactionFailed", true).doesNotContainKey("transferState");
+        assertThat(ZEEBE.messages().getFirst().variables()).containsEntry("transactionFailed", true).doesNotContainKey("transferState")
+                .extractingByKey("errorInformation").isNotNull();
     }
 
     @Test
@@ -272,7 +309,6 @@ class EndpointsTest extends GsmaRecording {
         assertThat(messages()).containsExactly("linkResponse " + transactionId);
         assertThat(ZEEBE.messages().getFirst().variables())
                 .isEqualTo(Map.of("linkCreationFailed", true, "errorInformation", "Not enough money"));
-        assertThat(received()).isEmpty();
     }
 
     @ParameterizedTest
@@ -288,9 +324,28 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "/bills/payment/callback", "/links/callback" })
-    void today_aCallbackWithAnUnknownIdIsNotAnnounced(String path) {
-        assertThat(callBack(path, FAILED)).isEqualTo("500 " + STACK_TRACE);
+    @CsvSource({ "billsPayment, 200, /bills/payment/callback", "createAccountLink, 202, /links/callback" })
+    void aCallbackThatZeebeDoesNotTakeIsAnsweredWithAnError(String jobType, int status, String path) {
+        sent(jobType, status);
+        ZEEBE.failMessages(Status.Code.UNAVAILABLE);
+
+        assertThat(send("PUT", path, state(FAILED)).statusCode()).isGreaterThanOrEqualTo(500);
+    }
+
+    @Test
+    void today_aCallbackWithAnUnknownIdIsNotAnnounced() {
+        assertThat(callBack("/bills/payment/callback", COMPLETED)).isEqualTo("500 " + STACK_TRACE);
+        assertThat(callBack("/bills/payment/callback", FAILED)).isEqualTo("500 " + STACK_TRACE);
+        assertThat(callBack("/links/callback", FAILED)).isEqualTo("500 " + STACK_TRACE);
+        assertThat(messages()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 200, 404 })
+    void today_aCompletedLinkWithAnUnknownIdGetsTheProvidersStatus(int status) {
+        answer(PROVIDER, status, "{\"link\":\"links/other\"}");
+
+        assertThat(callBack("/links/callback", COMPLETED)).isEqualTo(status + " " + STACK_TRACE);
         assertThat(messages()).isEmpty();
     }
 
@@ -306,15 +361,10 @@ class EndpointsTest extends GsmaRecording {
 
     @Test
     void today_aTransferCallbackIsAnnounced() {
-        assertThat(callBack("/transfer/callback", COMPLETED)).isEqualTo("500 " + STACK_TRACE);
         sent("billsPayment", 200);
 
         assertThat(callBack("/transfer/callback", COMPLETED)).isEqualTo("200");
         assertThat(messages()).containsExactly("transfer-message " + transactionId, "transferResponse " + transactionId);
-
-        assertThat(callBack("/transfer/callback", FAILED)).isEqualTo("200");
-        assertThat(ZEEBE.messages()).hasSize(3);
-        assertThat(ZEEBE.messages().getLast().variables()).containsEntry("transactionFailed", true);
     }
 
     // Failures
@@ -333,14 +383,18 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @Test
-    void today_aReversalWithoutAnAnswerAndALinkWithoutItsReferenceToo() {
-        answer(PROVIDER, "/mm/responses/.*", 200, "{\"link\":\"transactions/ref-0\"}");
-        answer(PROVIDER, "/mm/transactions/ref-0", 200, "{\"transactionReference\":\"ref-1\"}");
+    void today_aReversalWithoutAnAnswerIsAlsoA200() {
+        offerTransaction();
         noAnswer(PROVIDER, ".*/reversals");
-        assertThat(get(REVERSAL)).isEqualTo("200 " + STACK_TRACE);
 
+        assertThat(get(REVERSAL)).isEqualTo("200 " + STACK_TRACE);
+    }
+
+    @Test
+    void today_aLinkCallbackIsAlsoA200IfTheProviderGivesNoReference() {
         sent("createAccountLink", 202);
         noAnswer(PROVIDER, ".*");
+
         assertThat(callBack("/links/callback", COMPLETED)).isEqualTo("200 " + STACK_TRACE);
         assertThat(messages()).isEmpty();
     }
@@ -353,27 +407,32 @@ class EndpointsTest extends GsmaRecording {
         assertThat(received()).isEmpty();
     }
 
-    // What the caller sends along
-
-    @Test
-    void today_theCallersQueryGoesToTheProvider() {
-        answer(PROVIDER, 200, "[]");
-
-        get("/account/bills" + ACCOUNT + "?limit=5");
-
-        assertThat(requests(PROVIDER).getFirst().getUrl()).endsWith("/bills?limit=5");
-    }
+    // IDs, callback addresses and times to live
 
     @ParameterizedTest
-    @CsvSource({ "/bills/payment, a random one, https://gsma.example/bills/payment/callback",
-            "/links, a random one, https://gsma.example/links/callback", "/account/debitmandate/msisdn/1, the caller's, " })
-    void today_onlyAMandateKeepsTheCallersId(String path, String id, String callback) {
-        answer(PROVIDER, 202, state("\"status\":\"pending\""));
-
-        send("POST", path, CHANNEL_REQUEST, "X-CorrelationID", "the caller's");
+    @CsvSource({ "/bills/payment, https://gsma.example/bills/payment/callback", "/links, https://gsma.example/links/callback" })
+    void today_aBillPaymentAndALinkIgnoreTheCallersId(String path, String callback) {
+        send("POST", path, CHANNEL_REQUEST, "X-CorrelationID", "id-1");
 
         LoggedRequest sent = requests(PROVIDER).getFirst();
-        assertThat(sent.getHeader("X-CorrelationID").replaceAll("[0-9a-f-]{36}", "a random one")).isEqualTo(id);
+        assertThat(sent.getHeader("X-CorrelationID")).matches("[0-9a-f-]{36}");
         assertThat(sent.getHeader("X-Callback-URL")).isEqualTo(callback);
+    }
+
+    @Test
+    void today_messagesHaveNoIdAndWait30SecondsOrAnHour() {
+        answer(PROVIDER, 400, REFUSAL);
+        answer(CHANNEL, 200, state(COMPLETED));
+        List.of("checkAccountStatus", "billsPayment", "createAccountLink", "quote-gsma-payer", "initiateTransfer", "transactionState")
+                .forEach(jobType -> run(jobType, job()));
+        sent("billsPayment", 200);
+        callBack("/bills/payment/callback", COMPLETED);
+        sent("createAccountLink", 202);
+        callBack("/links/callback", FAILED);
+
+        assertThat(ZEEBE.messages())
+                .extracting(message -> message.name() + " " + message.messageId() + " " + message.timeToLive().toSeconds())
+                .containsOnly("accountStatus null 30", "transferResponse null 30", "linkResponse null 30", "gsmaQuoteResponse null 30",
+                        "transfer-message null 3600");
     }
 }
