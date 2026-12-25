@@ -13,7 +13,6 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -316,11 +315,12 @@ class ProviderClientTest {
         answerPayment(201, CREATED);
 
         pay();
+        Instant between = Instant.now();
         pay();
 
         List<Instant> dates = requests().stream().map(request -> Instant.parse(request.getHeader("X-Date"))).toList();
-        assertThat(dates).doesNotHaveDuplicates()
-                .allSatisfy(date -> assertThat(Duration.between(date, Instant.now())).isLessThan(Duration.ofMinutes(1)));
+        assertThat(dates.getFirst()).isBetween(between.minusSeconds(60), between);
+        assertThat(dates.getLast()).isBetween(between, between.plusSeconds(60));
     }
 
     @Test
