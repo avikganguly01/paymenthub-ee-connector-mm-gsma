@@ -13,6 +13,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Check out core
+        uses: actions/checkout@v4
+        with:
+          repository: avikganguly01/paymenthub-ee-core
+          ref: lite
+          path: core
+      # Removed afterwards: Spotless in this project would check core's files too.
+      - name: Publish core to the local Maven repository
+        run: (cd core && ./gradlew publishToMavenLocal) && rm -rf core
       - name: Build project
         run: ./gradlew clean build
       - name: Build Docker image

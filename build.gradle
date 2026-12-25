@@ -13,6 +13,11 @@ plugins {
 }
 
 repositories {
+    mavenLocal {
+        content {
+            includeGroup 'org.mifos'
+        }
+    }
     mavenCentral()
     maven {
         url = uri('https://repo.maven.apache.org/maven2/')
@@ -69,6 +74,8 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testImplementation 'org.junit.jupiter:junit-jupiter-engine'
+    testImplementation testFixtures('org.mifos:paymenthub-ee-core:2.0.0-SNAPSHOT')
+    testImplementation 'org.wiremock:wiremock-standalone:3.13.1'
     checkstyle 'com.puppycrawl.tools:checkstyle:10.9.3'
     checkstyle 'com.github.sevntu-checkstyle:sevntu-checks:1.44.1'
     implementation 'org.springframework.boot:spring-boot-starter'
