@@ -109,6 +109,7 @@ public class ProviderClient {
     }
 
     /** callbackUrl null: no X-Callback-URL header. */
+    @SuppressWarnings("checkstyle:AvoidHidingCauseException") // it has the answer to another question
     public Answer post(String correlationId, String callbackUrl, Object body, String path, Object... pathValues) {
         String question = "request " + correlationId;
         Reply reply = send(http.post().uri(address(path, pathValues)).contentType(MediaType.APPLICATION_JSON).headers(headers -> {
@@ -130,6 +131,9 @@ public class ProviderClient {
             return stored(correlationId);
         } catch (NoResultException nothing) {
             // only the answer to this request is left
+        } catch (TryAgainException unknown) {
+            // Without a cause: a caller would take the lookup's status for the answer to this request.
+            throw new TryAgainException(unknown.getMessage());
         }
         if (reply.isDuplicate()) {
             return new Answer(false, 202, reply.body(), null);
@@ -153,7 +157,8 @@ public class ProviderClient {
         if (!first.finished()) {
             throw new TryAgainException("The provider is still working on " + correlationId);
         }
-        return read(type, new Reply(first.status(), HttpHeaders.EMPTY, first.json(), parse(first.json())), "request " + correlationId);
+        return read(type, new Reply(200, HttpHeaders.EMPTY, first.json(), parse(first.json())),
+                "the question for the result of " + correlationId);
     }
 
     /** What the first request with this ID led to, or what is known of it so far. */

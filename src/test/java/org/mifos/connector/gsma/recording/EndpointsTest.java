@@ -114,6 +114,7 @@ class EndpointsTest extends GsmaRecording {
     @ValueSource(ints = { 400, 500 })
     void anErrorKeepsItsStatus(int status) {
         answer(PROVIDER, status, REFUSAL);
+        answer(PROVIDER, "/mm/responses/.*", 404, "{}");
 
         assertThat(get("/account/authcode" + ACCOUNT)).isEqualTo(json(status, REFUSAL));
         assertThat(post("/bills/payment", CHANNEL_REQUEST)).isEqualTo(json(status, REFUSAL));

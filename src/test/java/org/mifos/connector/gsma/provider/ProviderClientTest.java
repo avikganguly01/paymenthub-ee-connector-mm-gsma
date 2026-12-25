@@ -209,7 +209,7 @@ class ProviderClientTest {
             answer("/mm/payments/ref-1", resultStatus, result);
             answer("/mm/errors/e-1", resultStatus, result);
 
-            assertThat(isUnclear(this::pay)).hasMessageContaining("id-1");
+            assertThat(isUnclear(this::pay)).hasMessageContaining("id-1").hasNoCause();
         }
     }
 
@@ -332,6 +332,7 @@ class ProviderClientTest {
         store("links/l-1", "{\"linkReference\":\"link-1\",\"more\":1}");
         assertThat(client.firstAnswer("id-1")).contains("{\"linkReference\":\"link-1\",\"more\":1}");
         assertThat(client.result(LinksDTO.class, "id-1").getLinkReference()).isEqualTo("link-1");
+        assertThat(client.get(LinksDTO.class, "/links/{id}", "l-1").getLinkReference()).isEqualTo("link-1");
     }
 
     @Test
