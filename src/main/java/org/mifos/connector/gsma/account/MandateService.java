@@ -9,6 +9,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.gsma.dto.DebitMandateDTO;
@@ -38,8 +39,8 @@ public class MandateService {
         this.account = gsma.api().account();
     }
 
-    /** The mandate has no reference if the provider took the request and has no result yet. */
-    public DebitMandateDTO create(String correlationId, String identifierType, String identifier, TransactionChannelRequestDTO request,
+    /** The mandate's reference; empty if the provider took the request and has no result yet. */
+    public Optional<String> create(String correlationId, String identifierType, String identifier, TransactionChannelRequestDTO request,
             int payments) throws JsonProcessingException {
         MoneyData limit = PaymentRequest.money(request);
         String now = Instant.now().toString();
@@ -54,13 +55,13 @@ public class MandateService {
                 identifierType, identifier);
         Optional<String> result = answer.finished() ? Optional.of(answer.json()) : result(correlationId);
         if (result.isEmpty()) {
-            return new DebitMandateDTO();
+            return result;
         }
-        DebitMandateDTO created = objectMapper.readValue(result.get(), DebitMandateDTO.class);
-        if (!StringUtils.hasText(created.getMandateReference())) {
+        String reference = objectMapper.readValue(result.get(), DebitMandateDTO.class).getMandateReference();
+        if (!StringUtils.hasText(reference)) {
             throw new TryAgainException("The provider's mandate for " + correlationId + " has no reference");
         }
-        return created;
+        return Optional.of(reference);
     }
 
     private Optional<String> result(String correlationId) {
@@ -76,11 +77,9 @@ public class MandateService {
         String transactionId = JobVariables.requiredAsText(variables, TRANSACTION_ID);
         TransactionChannelRequestDTO request = PaymentRequest.read(objectMapper, variables);
         PartyIdInfo payer = PaymentRequest.party(request.getPayer(), "payer");
-        String reference = create(transactionId, PaymentRequest.type(payer), payer.getPartyIdentifier(), request,
-                (Integer) variables.getOrDefault(NUMBER_OF_PAYMENTS, DEFAULT_PAYMENTS)).getMandateReference();
-        if (reference == null) {
-            throw new TryAgainException("The provider has no mandate yet for " + transactionId);
-        }
+        int payments = Objects.requireNonNullElse((Integer) variables.get(NUMBER_OF_PAYMENTS), DEFAULT_PAYMENTS);
+        String reference = create(transactionId, PaymentRequest.type(payer), payer.getPartyIdentifier(), request, payments)
+                .orElseThrow(() -> new TryAgainException("The provider has no mandate yet for " + transactionId));
         return Map.of(MANDATE_CREATE_FAILED, false, MANDATE_REFERENCE, reference);
     }
 }

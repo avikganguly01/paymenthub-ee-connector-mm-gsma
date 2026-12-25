@@ -17,6 +17,10 @@ import io.camunda.zeebe.client.ZeebeClient;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
@@ -32,10 +36,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.mifos.connector.common.worker.WorkerHarness;
 import org.mifos.connector.common.worker.WorkerHarness.Message;
 import org.mifos.connector.common.worker.WorkerHarness.Outcome;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.util.UriUtils;
 
 /**
@@ -73,6 +80,7 @@ abstract class GsmaRecording {
     private static final Set<String> NOT_RECORDED = Set.of("host", "user-agent", "accept", "accept-encoding", "connection",
             "content-length", "transfer-encoding", "x-correlationid", "x-callback-url", "identifier", "identifiertype", "correlation",
             "matched-stub-id");
+    private static final HttpClient CLIENT = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private static final AtomicInteger TESTS = new AtomicInteger();
 
     static {
@@ -86,6 +94,9 @@ abstract class GsmaRecording {
 
     @TestBean
     private ZeebeClient zeebeClient;
+
+    @Autowired
+    Environment environment;
 
     static ZeebeClient zeebeClient() {
         return ZEEBE.client();
@@ -138,6 +149,25 @@ abstract class GsmaRecording {
     /** The server takes the request, and the connection ends without an answer. */
     static void noAnswer(WireMockServer server, String url) {
         server.stubFor(any(urlMatching(url)).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+    }
+
+    /** Sends a request to the connector. */
+    HttpResponse<String> send(String method, String path, String body, String... headers) {
+        // the connector's paths are on Camel's own port, and on Spring's once Camel is gone
+        String port = ClassUtils.isPresent("org.apache.camel.CamelContext", null) ? "camel.server-port" : "local.server.port";
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + environment.getRequiredProperty(port) + path))
+                .method(method, HttpRequest.BodyPublishers.ofString(body));
+        if (!body.isEmpty()) {
+            request.header("Content-Type", "application/json");
+        }
+        for (int i = 0; i < headers.length; i += 2) {
+            request.header(headers[i], headers[i + 1]);
+        }
+        try {
+            return CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     String state(String more) {

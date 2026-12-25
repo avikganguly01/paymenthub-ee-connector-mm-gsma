@@ -137,7 +137,7 @@ class ProviderClientTest {
             201 | {"serverCorrelationId":"s-1","status":"pending"} | s-1
             202 | {"serverCorrelationId":"s-1","status":"pending"} | s-1
             200 | {"status":"pending"}                             |
-            200 | {"status":"completed"}                           |
+            200 | {"status":"Completed"}                           |
             202 | ''                                               |
             """)
     void anAcceptedRequestIsNotFinished(int status, String body, String serverCorrelationId) {
@@ -255,7 +255,7 @@ class ProviderClientTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "", "<html></html>", "[]", "{}", "{\"serverCorrelationId\":\"s-1\",\"status\":\"failed\"}",
-            "{\"errorCategory\":\"BusinessRule\",\"errorCode\":\"InsufficientFunds\"}" })
+            "{\"status\":\"Failed\"}", "{\"errorCategory\":\"BusinessRule\",\"errorCode\":\"InsufficientFunds\"}" })
     void aSuccessThatShowsNoResultIsUnclear(String body) {
         answerPayment(200, body);
 

@@ -80,11 +80,12 @@ public class LinkService {
     public Map<String, Object> link(Map<String, Object> variables) throws JsonProcessingException {
         String transactionId = JobVariables.requiredAsText(variables, TRANSACTION_ID);
         boolean payeeInitiated = Boolean.parseBoolean(JobVariables.requiredAsText(variables, IS_RTP_REQUEST));
+        Map<String, Object> counted = counted(variables);
         Answer answer = create(transactionId, PaymentRequest.read(objectMapper, variables), payeeInitiated);
         if (answer.finished()) {
             announce(transactionId, objectMapper.readValue(answer.json(), LinksDTO.class));
         }
-        return counted(variables);
+        return counted;
     }
 
     /** The provider refused the link. */

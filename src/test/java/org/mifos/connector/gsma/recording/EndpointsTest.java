@@ -4,9 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.grpc.Status;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
@@ -16,14 +13,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mifos.connector.common.worker.WorkerHarness.Message;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.env.Environment;
-import org.springframework.util.ClassUtils;
 import org.springframework.web.client.RestClient;
 
 class EndpointsTest extends GsmaRecording {
 
-    private static final HttpClient CLIENT = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private static final String STACK_TRACE = "text/plain\n<stack trace>";
     private static final String ACCOUNT = "/MSISDN/%2B27710101999";
     private static final String MANDATE = "/account/debitmandate" + ACCOUNT;
@@ -31,33 +24,12 @@ class EndpointsTest extends GsmaRecording {
     private static final String COMPLETED = "\"status\":\"completed\"";
     private static final String FAILED = "\"status\":\"failed\",\"error\":" + REFUSAL;
 
-    @Autowired
-    private Environment environment;
-
     private String get(String path) {
         return describe(send("GET", path, ""));
     }
 
     private String post(String path, String body) {
         return describe(send("POST", path, body));
-    }
-
-    private HttpResponse<String> send(String method, String path, String body, String... headers) {
-        // the connector's paths are on Camel's own port, and on Spring's once Camel is gone
-        String port = ClassUtils.isPresent("org.apache.camel.CamelContext", null) ? "camel.server-port" : "local.server.port";
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + environment.getRequiredProperty(port) + path))
-                .method(method, HttpRequest.BodyPublishers.ofString(body));
-        if (!body.isEmpty()) {
-            request.header("Content-Type", "application/json");
-        }
-        for (int i = 0; i < headers.length; i += 2) {
-            request.header(headers[i], headers[i + 1]);
-        }
-        try {
-            return CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     /** Status, and if there is a body, its content type and the body on a new line. */
@@ -151,11 +123,14 @@ class EndpointsTest extends GsmaRecording {
     @ParameterizedTest
     @ValueSource(ints = { 201, 202, 400 })
     void aBillPaymentThatNoWorkflowStartedIsNotAnnounced(int status) {
-        answer(PROVIDER, status, status == 201 ? "{\"transactionStatus\":\"completed\"}" : REFUSAL);
+        answer(PROVIDER, status, switch (status) {
+            case 201 -> "{\"transactionStatus\":\"completed\"}";
+            case 202 -> state("\"status\":\"pending\"");
+            default -> REFUSAL;
+        });
         answer(PROVIDER, "/mm/responses/.*", 404, "{}");
 
-        post("/bills/payment", CHANNEL_REQUEST);
-
+        assertThat(post("/bills/payment", CHANNEL_REQUEST)).startsWith("" + status);
         assertThat(messages()).isEmpty();
     }
 

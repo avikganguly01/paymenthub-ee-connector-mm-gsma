@@ -40,6 +40,7 @@ public class BillService {
     /** The provider chooses these words itself. One that isn't here is unclear. */
     private static final Set<String> PAID = Set.of("completed", "paid");
     private static final String PENDING = "pending";
+    private static final String[] STATUS_FIELDS = { "transactionStatus", "billPaymentStatus", "status" };
 
     private final ProviderClient provider;
     private final WorkflowMessages workflowMessages;
@@ -103,15 +104,22 @@ public class BillService {
         return result;
     }
 
-    /** A payment that the provider created can still be open, or have failed. */
+    /**
+     * A payment that the provider created can still be open, or have failed. If it has no status, the fields that only
+     * a payment has are the sign.
+     */
     private static boolean isPaid(String transactionId, JsonNode payment) {
-        List<String> open = Stream.of("transactionStatus", "billPaymentStatus")
-                .map(field -> payment.path(field).asText().toLowerCase(Locale.ROOT))
-                .filter(status -> !status.isEmpty() && !PAID.contains(status)).toList();
-        if (!open.stream().allMatch(PENDING::equals)) {
+        List<String> states = texts(payment, STATUS_FIELDS);
+        boolean known = states.isEmpty() ? !texts(payment, "amountPaid", "serviceProviderPaymentReference").isEmpty()
+                : states.stream().allMatch(state -> PAID.contains(state) || state.equals(PENDING));
+        if (!known || Stream.of(STATUS_FIELDS).anyMatch(field -> payment.path(field).isContainerNode())) {
             throw new TryAgainException("The provider made a payment for " + transactionId + ", but doesn't say that the bill is paid");
         }
-        return open.isEmpty();
+        return !states.contains(PENDING);
+    }
+
+    private static List<String> texts(JsonNode json, String... fields) {
+        return Stream.of(fields).map(field -> json.path(field).asText("").toLowerCase(Locale.ROOT)).filter(StringUtils::hasText).toList();
     }
 
     /** The provider refused the payment. */

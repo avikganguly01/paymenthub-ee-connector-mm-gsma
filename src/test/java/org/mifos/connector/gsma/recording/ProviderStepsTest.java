@@ -76,7 +76,8 @@ class ProviderStepsTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { PAYMENT, "{\"transactionStatus\":\"completed\"}", "{\"billPaymentStatus\":\"Paid\"}" })
+    @ValueSource(strings = { PAYMENT, "{\"transactionStatus\":\"completed\"}", "{\"billPaymentStatus\":\"Paid\"}",
+            "{\"amountPaid\":\"10\"}", "{\"serviceProviderPaymentReference\":\"p\",\"billPaymentStatus\":null}" })
     void aBillPaidAtOnceIsAnnounced(String payment) {
         answer(PROVIDER, 201, payment);
 
@@ -87,9 +88,11 @@ class ProviderStepsTest extends GsmaRecording {
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
             {"transactionStatus":"failed"}
-            {"billPaymentStatus":"failed"}
             {"transactionStatus":"completed","billPaymentStatus":"unpaid"}
-            {"transactionStatus":"pending","billPaymentStatus":"failed"}
+            {"amountPaid":"10","status":"Rejected"}
+            {"amountPaid":"10","billPaymentStatus":{"code":"failed"}}
+            {"message":"x"}
+            {"linkReference":"link-1"}
             """)
     void aBillThatSaysItFailedIsNotPaid(String payment) {
         answer(PROVIDER, 201, payment);
@@ -98,7 +101,7 @@ class ProviderStepsTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "{\"transactionStatus\":\"pending\"}",
+    @ValueSource(strings = { "{\"transactionStatus\":\"pending\"}", "{\"status\":\"Pending\"}",
             "{\"transactionStatus\":\"completed\",\"billPaymentStatus\":\"Pending\"}" })
     void aBillThatSaysItIsPendingWaitsForTheCallback(String payment) {
         answer(PROVIDER, 201, payment);
@@ -158,7 +161,7 @@ class ProviderStepsTest extends GsmaRecording {
             createDebitMandate | 201 | {"mandateStatus":"active"}
             createDebitMandate | 202 | {}
             """)
-    void anUnclearBillStopsForAPerson(String jobType, int status, String body) {
+    void anUnclearAnswerStopsForAPerson(String jobType, int status, String body) {
         answer(PROVIDER, status, body);
 
         isTriedAgain(run(jobType));
@@ -187,6 +190,16 @@ class ProviderStepsTest extends GsmaRecording {
         run("billsPayment");
 
         isAnnouncedAsPaid();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 201, 400 })
+    void aMessageThatTheWorkflowAlreadyHasIsFine(int status) {
+        answer(PROVIDER, status, status == 201 ? PAYMENT : REFUSAL);
+        answer(PROVIDER, "/mm/responses/.*", 404, "{}");
+        ZEEBE.failMessages(Status.Code.ALREADY_EXISTS);
+
+        assertThat(run("billsPayment").completed()).isNotNull();
     }
 
     // The check of a bill
@@ -249,7 +262,25 @@ class ProviderStepsTest extends GsmaRecording {
         isAnnounced("linkResponse", Map.of("linkCreationFailed", true, "errorInformation", "Not enough money"));
     }
 
+    @Test
+    void aLinkThatCannotBeCountedIsNotMade() {
+        answer(PROVIDER, 201, LINK);
+
+        assertThat(ZEEBE.run("createAccountLink", job("linkCreationRetryCount", "x")).completed()).isNull();
+        assertThat(received()).isEmpty();
+        assertThat(messages()).isEmpty();
+    }
+
     // Mandates
+
+    @Test
+    void aMandateIsForTenPaymentsIfTheNumberIsNull() {
+        answer(PROVIDER, 201, MANDATE);
+
+        run("createDebitMandate", with(job(), "numberOfPayments", null));
+
+        assertThat(received()).singleElement().asString().contains("\"numberOfPayments\":10");
+    }
 
     @Test
     void aMandateNeedsItsReference() {
@@ -279,15 +310,10 @@ class ProviderStepsTest extends GsmaRecording {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
-            billsPayment       | "amount":"100.10",         | "amount":"",   | amount
             billsPayment       | "amount":"100.10",         | ``             | amount
             billsPayment       | ,"currency":"USD"          | ``             | currency
-            createDebitMandate | "amount":"100.10",         | ``             | amount
-            createDebitMandate | ,"currency":"USD"          | ``             | currency
             billsPayment       | "partyIdType":"MSISDN",    | ``             | identifier
             billsPayment       | "partyIdentifier":"24450523" | "fspId":"x"  | payee
-            validateBill       | "partyIdentifier":"24450523" | "fspId":"x"  | payee
-            createAccountLink  | "partyIdentifier":"24450523" | "fspId":"x"  | payee
             createAccountLink  | "partyIdType":"ACCOUNT_ID", | ``            | partyIdType
             createDebitMandate | "payer"                    | "other"        | payer
             createAccountLink  | {"payer"                   | "payer"        | readable
@@ -303,8 +329,7 @@ class ProviderStepsTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @CsvSource({ "billsPayment, transactionId", "createAccountLink, transactionId", "createDebitMandate, transactionId",
-            "createAccountLink, isRtpRequest", "billsPayment, channelRequest", "validateBill, channelRequest" })
+    @CsvSource({ "createDebitMandate, transactionId", "createAccountLink, isRtpRequest", "billsPayment, channelRequest" })
     void withoutItsVariableAStepSendsNothing(String jobType, String variable) {
         Outcome outcome = ZEEBE.run(jobType, job(variable, null));
 

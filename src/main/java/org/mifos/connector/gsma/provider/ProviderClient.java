@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.MissingNode;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -186,7 +187,7 @@ public class ProviderClient {
     /** Whether a 2xx answer has the created object, and not a request that is still being worked on. */
     private static boolean isFinished(Reply reply, String question) {
         JsonNode json = reply.json();
-        String state = json.path("status").asText();
+        String state = json.path("status").asText().toLowerCase(Locale.ROOT);
         boolean later = reply.status() == 202 || json.hasNonNull("serverCorrelationId") || REQUEST_STATES.contains(state);
         boolean failed = json.has("errorCategory") || state.equals("failed");
         if (failed || !later && (reply.status() > 201 || !json.isObject() || json.isEmpty())) {
