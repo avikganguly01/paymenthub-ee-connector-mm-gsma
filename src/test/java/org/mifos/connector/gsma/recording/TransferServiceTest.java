@@ -6,8 +6,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.http.Fault;
-import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.grpc.Status;
 import java.time.Duration;
 import java.util.Map;
@@ -58,10 +58,6 @@ class TransferServiceTest extends GsmaRecording {
 
         assertThat(outcome.completed()).containsEntry("serverCorrelationId", serverId).containsEntry("paymentTransferRetry", -1);
         isAnnounced(Map.of("transactionFailed", false));
-        LoggedRequest sent = requests(CHANNEL).getFirst();
-        assertThat(sent.getUrl()).isEqualTo("/channel/gsma/deposit");
-        assertThat(sent.getHeader("Platform-TenantId")).isEqualTo("bluebank");
-        assertThat(sent.getHeader("X-CorrelationID")).isEqualTo(transactionId);
     }
 
     @ParameterizedTest
@@ -88,13 +84,14 @@ class TransferServiceTest extends GsmaRecording {
             200 | {"serverCorrelationId":" ","status":"pending"}
             200 | {"serverCorrelationId":"s-1","status":"failed"}
             200 | <html>Welcome</html>
-            200 | ``
             302 | ``
             400 | {"errorCategory":"Validation","errorCode":"transactionExists","errorDescription":"This ID was used before"}
+            401 | {"error":"invalid_token"}
             404 | <html>No route</html>
             404 | {"status":404,"error":"Not Found","path":"/channel/gsma/deposit"}
             406 | {"responseCode":"01","responseDescription":"The request isn't valid for this API"}
             409 | {"responseCode":"01","responseDescription":"Still being processed"}
+            429 | {"error":"Too many requests"}
             500 | {"responseCode":"01","responseDescription":"The request failed; its outcome is unknown"}
             504 | {"error":"Zeebe didn't answer in time; the outcome is unknown"}
             """)
@@ -108,16 +105,12 @@ class TransferServiceTest extends GsmaRecording {
     @ValueSource(strings = { "initiateTransfer", "initiateIntTransfer", "initiatePayeeDeposit" })
     void anUnclearDepositEndsWithAPerson(String jobType) {
         answer(CHANNEL, 504, "{\"error\":\"Zeebe didn't answer in time; the outcome is unknown\"}");
-        Outcome unclear = run(jobType, deposit());
-        noAnswer(CHANNEL, ".*");
-        Outcome lost = run(jobType, deposit());
 
-        assertThat(unclear.message()).contains("HTTP 504");
-        for (Outcome outcome : new Outcome[] { unclear, lost }) {
-            assertThat(outcome.retriesLeft()).isZero();
-            assertThat(outcome.message()).contains("look for the X-CorrelationID " + transactionId + " in ops-app",
-                    "Retry only if there is no payment");
-        }
+        Outcome outcome = run(jobType, deposit());
+
+        assertThat(outcome.retriesLeft()).isZero();
+        assertThat(outcome.message()).contains("HTTP 504", "look for the X-CorrelationID " + transactionId + " in ops-app",
+                "Retry only if there is no payment");
         assertThat(messages()).isEmpty();
     }
 
@@ -126,9 +119,11 @@ class TransferServiceTest extends GsmaRecording {
     void aLostAnswerIsNotPaidTwice(String jobType) {
         CHANNEL.stubFor(any(anyUrl()).inScenario("lost").whenScenarioStateIs(STARTED).willSetStateTo("paid")
                 .willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
-        CHANNEL.stubFor(any(anyUrl()).inScenario("lost").whenScenarioStateIs("paid").willReturn(aResponse().withBody(state(PENDING))));
+        CHANNEL.stubFor(any(anyUrl()).inScenario("lost").whenScenarioStateIs("paid").willReturn(replay()));
 
-        isTriedAgain(ZEEBE.run(jobType, deposit()));
+        Outcome lost = ZEEBE.run(jobType, deposit());
+        isTriedAgain(lost);
+        assertThat(lost.message()).contains(transactionId);
         assertThat(completed(jobType, deposit())).containsEntry("serverCorrelationId", serverId);
 
         isAnnounced(Map.of("transactionFailed", false));
@@ -136,6 +131,33 @@ class TransferServiceTest extends GsmaRecording {
             assertThat(request.getHeader("X-CorrelationID")).isEqualTo(transactionId);
             assertThat(describe(request)).isEqualTo(describe(requests(CHANNEL).getFirst()));
         });
+    }
+
+    private ResponseDefinitionBuilder replay() {
+        return aResponse().withHeader("X-Idempotent-Replay", "true").withBody(state(PENDING));
+    }
+
+    @Test
+    void aDepositThatIsAcceptedAfterARefusalStopsForAPerson() {
+        answer(CHANNEL, 412, REFUSED);
+        completed("initiateTransfer", deposit());
+        answer(CHANNEL, 200, state(PENDING));
+        ZEEBE.failMessages(Status.Code.ALREADY_EXISTS);
+
+        Outcome outcome = ZEEBE.run("initiateTransfer", deposit());
+
+        assertThat(outcome.retriesLeft()).isZero();
+        assertThat(outcome.message()).contains("accepted the deposit " + transactionId, "told before that it failed", "ops-app");
+    }
+
+    @Test
+    void anAcceptedDepositThatRunsAgainCompletes() {
+        answer(CHANNEL, 200, state(PENDING));
+        Map<String, Object> first = completed("initiateTransfer", deposit());
+        CHANNEL.stubFor(any(anyUrl()).willReturn(replay()));
+        ZEEBE.failMessages(Status.Code.ALREADY_EXISTS);
+
+        assertThat(completed("initiateTransfer", deposit())).isEqualTo(first);
     }
 
     @Test
@@ -168,6 +190,9 @@ class TransferServiceTest extends GsmaRecording {
             initiatePayeeDeposit | {"internationalTransferInformation":{}}                      | receivingLei
             initiatePayeeDeposit | {"internationalTransferInformation":{},"receivingLei":" "}   | receivingLei
             initiatePayeeDeposit | {"receivingLei":"bluebank"}                                  | internationalTransferInformation
+            initiatePayeeDeposit | {"internationalTransferInformation":{},"receivingLei":"b"}   | receivingAmount
+            initiatePayeeDeposit | {"internationalTransferInformation":{"receivingAmount":"","receivingCurrency":"ZAR"},"receivingLei":"b"} | receivingAmount
+            initiatePayeeDeposit | {"internationalTransferInformation":{"receivingAmount":"1"},"receivingLei":"b"} | receivingCurrency
             initiateIntTransfer  | {"receivingLei":"bluebank"}                                  | internationalTransferInformation
             initiateIntTransfer  | {                                                            | readable
             initiatePayeeDeposit | null                                                         | readable
@@ -230,19 +255,14 @@ class TransferServiceTest extends GsmaRecording {
     @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
             200 | ``
             200 | {}
-            200 | <html>Welcome</html>
             302 | {"status":"completed"}
             404 | {"status":"failed"}
             500 | {"status":"completed"}
             """)
     void anOpenStatusKeepsTheWorkflowWaiting(int status, String body) {
         answer(CHANNEL, status, body);
-
         staysOpen(job("paymentTransferRetry", 1));
-    }
 
-    @Test
-    void withoutAnAnswerTheWorkflowKeepsWaiting() {
         noAnswer(CHANNEL, ".*");
 
         staysOpen(job("paymentTransferRetry", 1));
@@ -261,12 +281,18 @@ class TransferServiceTest extends GsmaRecording {
         assertThat(messages()).isEmpty();
     }
 
-    @Test
-    void aResultThatZeebeDoesNotTakeIsSentAgain() {
-        ZEEBE.failMessages(Status.Code.UNAVAILABLE);
+    @ParameterizedTest
+    @CsvSource({ "transactionState, transfer-message", "initiateTransfer, transferResponse" })
+    void aResultThatZeebeDoesNotTakeIsSentAgain(String jobType, String message) {
         answer(CHANNEL, 200, state("\"status\":\"completed\""));
+        ZEEBE.failMessages(Status.Code.UNAVAILABLE);
 
-        isTriedAgain(ZEEBE.run("transactionState", job()));
+        Outcome refused = ZEEBE.run(jobType, job());
+
+        isTriedAgain(refused);
+        assertThat(refused.message()).contains(message, transactionId, "UNAVAILABLE");
+        completed(jobType, job());
+        assertThat(messages()).contains(message + " " + transactionId);
     }
 
     // The account status

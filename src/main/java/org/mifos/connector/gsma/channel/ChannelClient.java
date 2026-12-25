@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import java.util.Optional;
+import java.util.Set;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.common.webclient.RestClients;
 import org.mifos.connector.common.worker.TransactionFailedException;
@@ -38,16 +39,20 @@ public class ChannelClient {
     private final RestClient http;
     private final ObjectMapper json;
 
+    /** replay: channel already accepted an earlier request with this ID, and this is the answer to that one. */
+    public record Accepted(String serverCorrelationId, boolean replay) {
+    }
+
     /** json is a MissingNode if the body can't be read. */
-    private record Reply(int status, String body, JsonNode json) {
+    private record Reply(int status, String body, JsonNode json, boolean replay) {
 
         /**
-         * A 4xx in one of channel's own two forms. A gateway's error page has neither, and neither has channel's 400
-         * for an ID that was used before. A 406 can come after the start.
+         * One of channel's own two forms of a refusal, with a status that it sends in that form. A 406 has the first
+         * form too, but it can come after the start.
          */
         boolean saysNothingWasStarted() {
-            return status / 100 == 4 && status != 406 && status != 409
-                    && (json.has("responseCode") || json.has("error") && json.size() == 1);
+            return json.has("responseCode") && Set.of(400, 404, 405, 412, 415).contains(status)
+                    || json.has("error") && json.size() == 1 && Set.of(400, 412).contains(status);
         }
     }
 
@@ -57,9 +62,9 @@ public class ChannelClient {
         this.json = json;
     }
 
-    /** Starts a deposit at the tenant. The answer has a serverCorrelationId. */
+    /** Starts a deposit at the tenant. */
     @SuppressWarnings("checkstyle:AvoidHidingCauseException") // its text has the address
-    public RequestStateDTO deposit(String tenant, String transactionId, String gsmaRequestJson) {
+    public Accepted deposit(String tenant, String transactionId, String gsmaRequestJson) {
         Reply reply;
         try {
             reply = send(http.post().uri("/channel/gsma/deposit").header("X-CorrelationID", transactionId)
@@ -71,6 +76,7 @@ public class ChannelClient {
             throw new TransactionFailedException(String.valueOf(reply.status()), reply.body());
         }
         return state(reply).filter(state -> StringUtils.hasText(state.getServerCorrelationId()) && !"failed".equals(state.getStatus()))
+                .map(state -> new Accepted(state.getServerCorrelationId(), reply.replay()))
                 .orElseThrow(() -> unclear(transactionId, "HTTP " + reply.status()));
     }
 
@@ -98,7 +104,8 @@ public class ChannelClient {
         }
         return request.accept(MediaType.APPLICATION_JSON).exchange((sent, answer) -> {
             String body = new String(answer.getBody().readAllBytes(), UTF_8);
-            return new Reply(answer.getStatusCode().value(), body, parse(body));
+            return new Reply(answer.getStatusCode().value(), body, parse(body),
+                    "true".equals(answer.getHeaders().getFirst("X-Idempotent-Replay")));
         });
     }
 

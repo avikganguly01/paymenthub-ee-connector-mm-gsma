@@ -33,6 +33,7 @@ import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.common.worker.CannotRetryException;
 import org.mifos.connector.common.worker.JobVariables;
 import org.mifos.connector.gsma.channel.ChannelClient;
+import org.mifos.connector.gsma.channel.ChannelClient.Accepted;
 import org.mifos.connector.gsma.zeebe.WorkflowMessages;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -69,9 +70,10 @@ public class TransferService {
     public Map<String, Object> payeeDeposit(Map<String, Object> variables) throws JsonProcessingException {
         GSMATransaction transfer = request(variables);
         InternationalTransferInformation information = information(transfer);
-        if (!StringUtils.hasText(transfer.getReceivingLei())) {
-            throw new CannotRetryException("Zeebe variable '" + GSMA_CHANNEL_REQUEST + "' has no receivingLei");
-        }
+        // channel doesn't check these: without an amount or a currency it can start the payee's workflow all the same
+        require(transfer.getReceivingLei(), "receivingLei");
+        require(information.getReceivingAmount(), "receivingAmount");
+        require(information.getReceivingCurrency(), "receivingCurrency");
         GSMATransaction deposit = new GSMATransaction();
         deposit.setDescriptionText("Original Amount = " + transfer.getAmount() + ", currency = " + transfer.getCurrency()
                 + ":::: Converted Amount = " + information.getReceivingAmount() + ", currency = " + information.getReceivingCurrency());
@@ -144,10 +146,15 @@ public class TransferService {
 
     private Map<String, Object> send(Map<String, Object> variables, String tenant, String request) {
         String transactionId = JobVariables.requiredAsText(variables, TRANSACTION_ID);
-        RequestStateDTO accepted = channel.deposit(tenant, transactionId, request);
-        workflowMessages.publish(TRANSFER_RESPONSE, transactionId, Map.of(TRANSACTION_FAILED, false));
+        Accepted accepted = channel.deposit(tenant, transactionId, request);
+        boolean first = workflowMessages.publish(TRANSFER_RESPONSE, transactionId, Map.of(TRANSACTION_FAILED, false));
+        if (!first && !accepted.replay()) {
+            // an earlier run was refused and said so, and now the same deposit has started
+            throw new CannotRetryException("Channel accepted the deposit " + transactionId
+                    + ", but the workflow may have been told before that it failed. Compare both in ops-app before you do anything else.");
+        }
         Map<String, Object> result = new HashMap<>();
-        result.put(SERVER_CORRELATION, accepted.getServerCorrelationId());
+        result.put(SERVER_CORRELATION, accepted.serverCorrelationId());
         result.put(TRANSFER_RETRY_COUNT, -1);
         return result;
     }
@@ -164,6 +171,12 @@ public class TransferService {
             // the same as nothing
         }
         throw new CannotRetryException("Zeebe variable '" + GSMA_CHANNEL_REQUEST + "' is not readable");
+    }
+
+    private static void require(String value, String field) {
+        if (!StringUtils.hasText(value)) {
+            throw new CannotRetryException("Zeebe variable '" + GSMA_CHANNEL_REQUEST + "' has no " + field);
+        }
     }
 
     private static InternationalTransferInformation information(GSMATransaction transfer) {

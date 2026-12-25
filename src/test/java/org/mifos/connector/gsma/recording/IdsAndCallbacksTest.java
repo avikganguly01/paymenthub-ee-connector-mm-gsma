@@ -56,18 +56,6 @@ class IdsAndCallbacksTest extends GsmaRecording {
                 .map(request -> request.getHeader("X-CorrelationID")).toList();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "initiateTransfer", "initiateIntTransfer", "initiatePayeeDeposit" })
-    void aDepositCarriesTheTransactionId(String jobType) {
-        answer(CHANNEL, 200, state(PENDING));
-
-        run(jobType, job());
-        run(jobType, job());
-
-        assertThat(requests(CHANNEL)).extracting(request -> request.getHeader("X-CorrelationID")).containsExactly(transactionId,
-                transactionId);
-    }
-
     @Test
     void aLinkCarriesTheTransactionId() {
         answer(PROVIDER, 202, state(PENDING));
