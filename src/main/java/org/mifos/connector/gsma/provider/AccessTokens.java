@@ -6,8 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.time.Instant;
 import org.mifos.connector.common.gsma.dto.AccessTokenDTO;
+import org.mifos.connector.common.webclient.RestClients;
 import org.mifos.connector.common.worker.TryAgainException;
-import org.mifos.connector.gsma.config.ConnectorProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -28,8 +28,8 @@ public class AccessTokens {
     /** Null if there is none. */
     private volatile Token token;
 
-    public AccessTokens(GsmaProperties gsma, ConnectorProperties connector, ObjectMapper json) {
-        this.http = ProviderClient.http(connector);
+    public AccessTokens(GsmaProperties gsma, ObjectMapper json) {
+        this.http = RestClients.builder().build();
         this.auth = gsma.auth();
         this.json = json;
     }

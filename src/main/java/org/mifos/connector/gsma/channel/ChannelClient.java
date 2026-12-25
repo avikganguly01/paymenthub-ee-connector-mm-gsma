@@ -57,6 +57,9 @@ public class ChannelClient {
     }
 
     public ChannelClient(GsmaProperties gsma, ConnectorProperties connector, ObjectMapper json) {
+        if (connector.disableSsl()) {
+            LOG.warn("camel.disable-ssl is true: the certificate of channel is not checked");
+        }
         this.http = (connector.disableSsl() ? RestClients.builder(RestClients.trustAll(), false) : RestClients.builder())
                 .baseUrl(gsma.api().channel()).build();
         this.json = json;

@@ -29,6 +29,18 @@ the outcome to the workflow so it can move on.
 - Gradle build
 - Depends on `paymenthub-ee-bom` (version management) and `paymenthub-ee-core` (shared connector code)
 
+## Before you upgrade
+
+Set these three. The connector does not start while one is missing or empty.
+
+| Environment variable | Setting |
+|---|---|
+| `CAMEL_HOST` | `camel.host` |
+| `GSMA_AUTH_CLIENT_KEY` | `gsma.auth.client-key` |
+| `GSMA_AUTH_CLIENT_SECRET` | `gsma.auth.client-secret` |
+
+The provider's certificate is checked, also with `camel.disable-ssl=true`. See "Certificates".
+
 ## Upgrade channel first
 
 Upgrade `paymenthub-ee-connector-channel` before this connector. This connector sends a deposit again when the answer
@@ -67,9 +79,10 @@ Any setting can also be set as an environment variable, for example `CAMEL_HOST`
 |---|---|---|
 | `server.port` (`PORT`) | 5000 | the port of the paths below |
 | `management.server.port` | 8080 | health: `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` |
-| `camel.host` | a webhook.site address | the address under which the provider reaches this connector for its callbacks. Set it |
-| `camel.disable-ssl` | `true` | `true`: calls to the provider and to channel accept any certificate |
-| `gsma.auth.host`, `gsma.auth.client-key`, `gsma.auth.client-secret` | the GSMA sandbox | where to get the access token, and the credentials for it |
+| `camel.host` | none, set it | the address under which the provider reaches this connector for its callbacks |
+| `camel.disable-ssl` | `true` | `true`: calls to channel accept any certificate, and a warning at startup says so |
+| `gsma.auth.host` | the GSMA sandbox | where to get the access token |
+| `gsma.auth.client-key`, `gsma.auth.client-secret` | none, set them | the credentials for the access token |
 | `gsma.api.host` | the GSMA simulator | the provider's API |
 | `gsma.api.account` | `/accounts` | the path of accounts below `gsma.api.host` |
 | `gsma.api.channel` | `https://paymenthub-ee-connector-channel:8443` | channel |
@@ -80,6 +93,17 @@ Any setting can also be set as an environment variable, for example `CAMEL_HOST`
 
 Calls to the provider and to channel ignore `http.proxyHost` and `javax.net.ssl.keyStore`. They wait 5 seconds to
 connect and 30 seconds for an answer, and are not sent again or redirected.
+
+## Certificates
+
+The certificate of the token endpoint and of the provider's API is always checked. If it is signed by an authority of
+your own, or by itself, add it to a copy of Java's trust store (the file `lib/security/cacerts` of the Java
+installation) with `keytool -importcert`, and start the connector with that copy:
+
+    JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore=/path/to/cacerts -Djavax.net.ssl.trustStorePassword=<password>
+
+Channel's certificate is not checked while `camel.disable-ssl` is `true`, the default, because channel signs its own
+inside a cluster. With `false` it is checked in the same way as the provider's.
 
 ## Paths
 

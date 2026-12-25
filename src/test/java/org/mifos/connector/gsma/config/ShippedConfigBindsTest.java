@@ -51,11 +51,12 @@ class ShippedConfigBindsTest {
     }
 
     private ApplicationContextRunner withShippedYaml() {
-        return runner().withInitializer(new ConfigDataApplicationContextInitializer());
+        return runner().withInitializer(new ConfigDataApplicationContextInitializer()).withPropertyValues("camel.host=https://gsma.example",
+                "gsma.auth.client-key=key", "gsma.auth.client-secret=secret");
     }
 
     @Test
-    void theShippedApplicationYamlFillsEveryField() {
+    void theShippedApplicationYamlFillsEveryOtherField() {
         withShippedYaml().withUserConfiguration(AllRecords.class).run(context -> {
             assertThat(context).hasNotFailed();
             GsmaProperties gsma = context.getBean(GsmaProperties.class);
@@ -63,11 +64,8 @@ class ShippedConfigBindsTest {
             assertThat(gsma.api().account()).isEqualTo("/accounts");
             assertThat(gsma.api().channel()).isEqualTo("https://paymenthub-ee-connector-channel:8443");
             assertThat(gsma.auth().host()).isEqualTo("https://sandbox.mobilemoneyapi.io/v1/oauth/accesstoken");
-            assertThat(gsma.auth().clientKey()).isNotEmpty();
-            assertThat(gsma.auth().clientSecret()).isNotEmpty();
             ConnectorProperties camel = context.getBean(ConnectorProperties.class);
             assertThat(camel.disableSsl()).isTrue();
-            assertThat(camel.host()).isNotEmpty();
             ZeebeProperties zeebe = context.getBean(ZeebeProperties.class);
             assertThat(zeebe.broker().contactpoint()).isEqualTo("127.0.0.1:26500");
             assertThat(zeebe.client().maxExecutionThreads()).isEqualTo(100);
@@ -104,9 +102,9 @@ class ShippedConfigBindsTest {
 
     @Test
     void aValueSetToNothingOnAStringFieldIsAcceptedJustAsItWasBefore() {
-        withShippedYaml().withUserConfiguration(OnlyCamel.class).withPropertyValues("camel.host=").run(context -> {
+        withShippedYaml().withUserConfiguration(OnlyGsma.class).withPropertyValues("gsma.api.account=").run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(ConnectorProperties.class).host()).isEmpty();
+            assertThat(context.getBean(GsmaProperties.class).api().account()).isEmpty();
         });
     }
 }
