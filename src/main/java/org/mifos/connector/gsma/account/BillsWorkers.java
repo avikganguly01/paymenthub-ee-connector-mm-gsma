@@ -10,6 +10,7 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.CORRELATION_
 import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER_TYPE;
+import static org.mifos.connector.gsma.camel.config.CamelProperties.SERVER_CORRELATION;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.BILLS_STATUS_ERROR;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -76,6 +77,10 @@ public class BillsWorkers {
             exchange.setProperty(BILLS_REQUEST_BODY, paymentDTO);
 
             producerTemplate.send("direct:bills-route-base", exchange);
+            String serverCorrelationId = exchange.getProperty(SERVER_CORRELATION, String.class);
+            if (serverCorrelationId != null) {
+                variables.put(SERVER_CORRELATION, serverCorrelationId);
+            }
 
             client.newCompleteCommand(job.getKey()).variables(variables).send().join();
         }).name("billsPayment").maxJobsActive(workerMaxJobs).open();

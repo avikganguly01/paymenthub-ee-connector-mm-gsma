@@ -2,6 +2,7 @@ package org.mifos.connector.gsma.state;
 
 import static org.mifos.connector.gsma.camel.config.CamelProperties.CORRELATION_ID;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.RECEIVING_TENANT;
+import static org.mifos.connector.gsma.camel.config.CamelProperties.SERVER_CORRELATION;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.STATUS_AVAILABLE;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_STATUS;
@@ -57,6 +58,8 @@ public class TransactionStateWorker {
             exchange.setProperty(CORRELATION_ID, variables.get("transactionId"));
             exchange.setProperty(TRANSACTION_ID, variables.get("transactionId"));
             exchange.setProperty(RECEIVING_TENANT, gsmaChannelRequest.getReceivingLei());
+
+            exchange.setProperty(SERVER_CORRELATION, variables.get(SERVER_CORRELATION));
 
             producerTemplate.send("direct:transaction-state-check", exchange);
 

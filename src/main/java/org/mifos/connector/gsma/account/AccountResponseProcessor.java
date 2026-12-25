@@ -5,13 +5,11 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORM
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.PARTY_LOOKUP_FAILED;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.ACCOUNT_STATUS;
 
-import io.camunda.zeebe.client.ZeebeClient;
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
-import org.mifos.connector.gsma.config.ZeebeProperties;
+import org.mifos.connector.gsma.zeebe.WorkflowMessages;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,15 +19,9 @@ import org.springframework.stereotype.Component;
 public class AccountResponseProcessor implements Processor {
 
     @Autowired
-    private ZeebeClient zeebeClient;
+    private WorkflowMessages workflowMessages;
 
     private Logger logger = LoggerFactory.getLogger(this.getClass());
-
-    private final int timeToLive;
-
-    public AccountResponseProcessor(ZeebeProperties zeebeProperties) {
-        this.timeToLive = zeebeProperties.client().ttl();
-    }
 
     @Override
     public void process(Exchange exchange) {
@@ -46,8 +38,6 @@ public class AccountResponseProcessor implements Processor {
 
         logger.info("Publishing account status message variables: " + variables);
 
-        zeebeClient.newPublishMessageCommand().messageName(ACCOUNT_STATUS)
-                .correlationKey(exchange.getProperty(CORRELATION_ID, String.class)).timeToLive(Duration.ofMillis(timeToLive))
-                .variables(variables).send().join();
+        workflowMessages.publish(ACCOUNT_STATUS, exchange.getProperty(CORRELATION_ID, String.class), variables);
     }
 }

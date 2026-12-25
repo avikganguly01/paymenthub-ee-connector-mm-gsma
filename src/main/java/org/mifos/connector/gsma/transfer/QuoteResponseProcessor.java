@@ -7,13 +7,11 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.QUOTE_REFERE
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.GSMA_QUOTE_RESPONSE;
 
-import io.camunda.zeebe.client.ZeebeClient;
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
-import org.mifos.connector.gsma.config.ZeebeProperties;
+import org.mifos.connector.gsma.zeebe.WorkflowMessages;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,15 +21,9 @@ import org.springframework.stereotype.Component;
 public class QuoteResponseProcessor implements Processor {
 
     @Autowired
-    private ZeebeClient zeebeClient;
+    private WorkflowMessages workflowMessages;
 
     private Logger logger = LoggerFactory.getLogger(this.getClass());
-
-    private final int timeToLive;
-
-    public QuoteResponseProcessor(ZeebeProperties zeebeProperties) {
-        this.timeToLive = zeebeProperties.client().ttl();
-    }
 
     @Override
     public void process(Exchange exchange) {
@@ -51,9 +43,7 @@ public class QuoteResponseProcessor implements Processor {
 
         logger.info("Publishing quote message variables: " + variables);
 
-        zeebeClient.newPublishMessageCommand().messageName(GSMA_QUOTE_RESPONSE)
-                .correlationKey(exchange.getProperty(TRANSACTION_ID, String.class)).timeToLive(Duration.ofMillis(timeToLive))
-                .variables(variables).send().join();
+        workflowMessages.publish(GSMA_QUOTE_RESPONSE, exchange.getProperty(TRANSACTION_ID, String.class), variables);
 
     }
 

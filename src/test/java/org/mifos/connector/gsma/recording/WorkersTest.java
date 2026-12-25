@@ -531,9 +531,9 @@ class WorkersTest extends GsmaRecording {
     // IDs and callback addresses
 
     @ParameterizedTest
-    @CsvSource({ "billsPayment, the transaction's, https://gsma.example/bills/payment/callback",
-            "createAccountLink, a random one, https://gsma.example/links/callback", "createDebitMandate, , ", "quote-gsma-payer, , ",
-            "initiateTransfer, , " })
+    @CsvSource({ "billsPayment, the transaction's, https://gsma.example/bills/payment/callback/the transaction's",
+            "createAccountLink, the transaction's, https://gsma.example/links/callback/the transaction's", "createDebitMandate, , ",
+            "quote-gsma-payer, , ", "initiateTransfer, the transaction's, " })
     void today_onlyTwoStepsSendAnIdAndACallbackAddress(String jobType, String id, String callback) {
         run(jobType, job());
 
@@ -541,6 +541,7 @@ class WorkersTest extends GsmaRecording {
         String correlationId = sent.getHeader("X-CorrelationID");
         assertThat(correlationId == null ? null
                 : correlationId.replace(transactionId, "the transaction's").replaceAll("[0-9a-f-]{36}", "a random one")).isEqualTo(id);
-        assertThat(sent.getHeader("X-Callback-URL")).isEqualTo(callback);
+        String address = sent.getHeader("X-Callback-URL");
+        assertThat(address == null ? null : address.replace(transactionId, "the transaction's")).isEqualTo(callback);
     }
 }

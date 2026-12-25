@@ -72,7 +72,7 @@ class ShippedConfigBindsTest {
             ZeebeProperties zeebe = context.getBean(ZeebeProperties.class);
             assertThat(zeebe.broker().contactpoint()).isEqualTo("127.0.0.1:26500");
             assertThat(zeebe.client().maxExecutionThreads()).isEqualTo(100);
-            assertThat(zeebe.client().ttl()).isEqualTo(30000);
+            assertThat(zeebe.client().ttl()).isEqualTo(300000);
         });
     }
 

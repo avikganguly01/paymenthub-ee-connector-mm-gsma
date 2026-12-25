@@ -1,6 +1,5 @@
 package org.mifos.connector.gsma.state;
 
-import static org.mifos.connector.gsma.camel.config.CamelProperties.CORRELATION_ID;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.RECEIVING_TENANT;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.SERVER_CORRELATION;
@@ -8,7 +7,6 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.STATUS_AVAIL
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_STATUS;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSACTION_FAILED;
 
-import java.util.stream.Stream;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
 import org.apache.camel.builder.RouteBuilder;
@@ -16,10 +14,7 @@ import org.apache.camel.model.dataformat.JsonLibrary;
 import org.mifos.connector.common.gsma.dto.ErrorDTO;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.gsma.config.GsmaProperties;
-import org.mifos.connector.gsma.transfer.CorrelationIDStore;
 import org.mifos.connector.gsma.transfer.TransferResponseProcessor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -27,14 +22,9 @@ import org.springframework.stereotype.Component;
 public class TransactionStateRoute extends RouteBuilder {
 
     @Autowired
-    private CorrelationIDStore correlationIDStore;
-
-    @Autowired
     private TransferResponseProcessor transferResponseProcessor;
 
     private final String channelURL;
-
-    private Logger logger = LoggerFactory.getLogger(this.getClass());
 
     public TransactionStateRoute(GsmaProperties gsmaProperties) {
         this.channelURL = gsmaProperties.api().channel();
@@ -64,17 +54,11 @@ public class TransactionStateRoute extends RouteBuilder {
          * Base Route for Transaction State
          */
         from("direct:transaction-state").id("transaction-state").log(LoggingLevel.INFO, "Transaction State route started").choice()
-                .when(exchange -> correlationIDStore.isClientCorrelationPresent(exchange.getProperty(CORRELATION_ID, String.class)))
-                .log(LoggingLevel.INFO, "Getting Server Correlation ID").process(exchange -> {
-                    Stream<String> serverCorrelations = correlationIDStore
-                            .getServerCorrelations(exchange.getProperty(CORRELATION_ID, String.class));
-                    String serverCorrelationID = serverCorrelations.findFirst().get();
-                    exchange.setProperty(SERVER_CORRELATION, serverCorrelationID);
-                    logger.info("Server CorrelationID: " + serverCorrelationID);
-                }).to("direct:get-transaction-state-channel").log(LoggingLevel.INFO, "Transaction State API response: ${body}").choice()
+                .when(exchangeProperty(SERVER_CORRELATION).isNotNull()).to("direct:get-transaction-state-channel")
+                .log(LoggingLevel.INFO, "Transaction State API response: ${body}").choice()
                 .when(header("CamelHttpResponseCode").isEqualTo("200")).to("direct:transaction-state-success").otherwise()
                 .log(LoggingLevel.INFO, "Transaction State Request Unsuccessful").to("direct:transaction-state-error").endChoice()
-                .otherwise().log(LoggingLevel.INFO, "No Server Correlation found for Client").to("direct:transaction-state-error")
+                .otherwise().log(LoggingLevel.INFO, "No Server Correlation ID in the workflow").to("direct:transaction-state-error")
                 .endChoice();
 
         /**

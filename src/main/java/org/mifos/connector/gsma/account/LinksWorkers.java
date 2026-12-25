@@ -13,7 +13,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.client.ZeebeClient;
 import jakarta.annotation.PostConstruct;
 import java.util.Map;
-import java.util.UUID;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
@@ -22,7 +21,6 @@ import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.gsma.dto.GsmaParty;
 import org.mifos.connector.common.gsma.dto.LinksDTO;
 import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
-import org.mifos.connector.gsma.transfer.CorrelationIDStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,9 +47,6 @@ public class LinksWorkers {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @Autowired
-    private CorrelationIDStore correlationIDStore;
-
     @PostConstruct
     public void setupWorkers() {
 
@@ -61,13 +56,10 @@ public class LinksWorkers {
             variables.put(LINK_CREATION_COUNT, 1 + (Integer) variables.getOrDefault(LINK_CREATION_COUNT, -1));
 
             Exchange exchange = new DefaultExchange(camelContext);
-            exchange.setProperty(CORRELATION_ID, UUID.randomUUID());
+            exchange.setProperty(CORRELATION_ID, variables.get("transactionId"));
             exchange.setProperty(TRANSACTION_CORRELATION_ID, variables.get("transactionId"));
             exchange.setProperty(CHANNEL_REQUEST, variables.get("channelRequest"));
             exchange.setProperty(IS_RTP_REQUEST, variables.get(IS_RTP_REQUEST));
-
-            correlationIDStore.addMapping(exchange.getProperty(CORRELATION_ID, String.class),
-                    exchange.getProperty(TRANSACTION_CORRELATION_ID, String.class));
 
             TransactionChannelRequestDTO channelRequest = objectMapper.readValue(exchange.getProperty(CHANNEL_REQUEST, String.class),
                     TransactionChannelRequestDTO.class);

@@ -7,13 +7,11 @@ import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSFER_S
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.TRANSFER_MESSAGE;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.TRANSFER_RESPONSE;
 
-import io.camunda.zeebe.client.ZeebeClient;
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
-import org.mifos.connector.gsma.config.ZeebeProperties;
+import org.mifos.connector.gsma.zeebe.WorkflowMessages;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,15 +21,9 @@ import org.springframework.stereotype.Component;
 public class TransferResponseProcessor implements Processor {
 
     @Autowired
-    private ZeebeClient zeebeClient;
+    private WorkflowMessages workflowMessages;
 
     private Logger logger = LoggerFactory.getLogger(this.getClass());
-
-    private final int timeToLive;
-
-    public TransferResponseProcessor(ZeebeProperties zeebeProperties) {
-        this.timeToLive = zeebeProperties.client().ttl();
-    }
 
     @Override
     public void process(Exchange exchange) {
@@ -47,15 +39,12 @@ public class TransferResponseProcessor implements Processor {
             variables.put(TRANSFER_STATE, "COMMITTED");
             variables.put(TRANSACTION_FAILED, false);
 
-            zeebeClient.newPublishMessageCommand().messageName(TRANSFER_MESSAGE)
-                    .correlationKey(exchange.getProperty(TRANSACTION_ID, String.class)).variables(variables).send().join();
+            workflowMessages.publish(TRANSFER_MESSAGE, exchange.getProperty(TRANSACTION_ID, String.class), variables);
         }
 
         logger.info("Publishing transaction message variables: " + variables);
 
-        zeebeClient.newPublishMessageCommand().messageName(TRANSFER_RESPONSE)
-                .correlationKey(exchange.getProperty(TRANSACTION_ID, String.class)).timeToLive(Duration.ofMillis(timeToLive))
-                .variables(variables).send().join();
+        workflowMessages.publish(TRANSFER_RESPONSE, exchange.getProperty(TRANSACTION_ID, String.class), variables);
 
     }
 }

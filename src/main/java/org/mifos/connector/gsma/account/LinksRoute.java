@@ -13,6 +13,7 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.LINK_REFEREN
 import static org.mifos.connector.gsma.camel.config.CamelProperties.RESPONSE_OBJECT;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.RESPONSE_OBJECT_AVAILABLE;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.RESPONSE_OBJECT_TYPE;
+import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_CORRELATION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.LINK_CREATE_FAILED;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,9 +34,6 @@ import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
 import org.mifos.connector.gsma.auth.AccessTokenStore;
 import org.mifos.connector.gsma.config.ConnectorCamelProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
-import org.mifos.connector.gsma.transfer.CorrelationIDStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -49,9 +47,6 @@ public class LinksRoute extends RouteBuilder {
     private AccessTokenStore accessTokenStore;
 
     @Autowired
-    private CorrelationIDStore correlationIDStore;
-
-    @Autowired
     private LinksResponseProcessor linksResponseProcessor;
 
     private final String baseURL;
@@ -59,8 +54,6 @@ public class LinksRoute extends RouteBuilder {
     private final String hostURL;
 
     private final String account;
-
-    private Logger logger = LoggerFactory.getLogger(this.getClass());
 
     public LinksRoute(GsmaProperties gsmaProperties, ConnectorCamelProperties camelProperties) {
         this.baseURL = gsmaProperties.api().host();
@@ -79,12 +72,8 @@ public class LinksRoute extends RouteBuilder {
                 .process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokenStore.getAccessToken()))
                 .log(LoggingLevel.INFO, "Got access token, moving on to API call.").to("direct:create-link-async")
                 .log(LoggingLevel.INFO, "Transaction API response: ${body}").choice().when(header("CamelHttpResponseCode").isEqualTo("202"))
-                .log(LoggingLevel.INFO, "Link request successful").unmarshal().json(JsonLibrary.Jackson, RequestStateDTO.class)
-                .process(exchange -> {
-                    correlationIDStore.addMapping(exchange.getIn().getBody(RequestStateDTO.class).getServerCorrelationId(),
-                            exchange.getProperty(CORRELATION_ID, String.class));
-                    logger.info("Saved correlationId mapping");
-                }).otherwise().log(LoggingLevel.ERROR, "Link request unsuccessful").unmarshal().json(JsonLibrary.Jackson, ErrorDTO.class)
+                .log(LoggingLevel.INFO, "Link request successful").unmarshal().json(JsonLibrary.Jackson, RequestStateDTO.class).endChoice()
+                .otherwise().log(LoggingLevel.ERROR, "Link request unsuccessful").unmarshal().json(JsonLibrary.Jackson, ErrorDTO.class)
                 .process(exchange -> {
                     exchange.setProperty(LINK_CREATE_FAILED, true);
                     exchange.setProperty(ERROR_INFORMATION, exchange.getIn().getBody(ErrorDTO.class).getErrorDescription());
@@ -96,7 +85,7 @@ public class LinksRoute extends RouteBuilder {
         from("direct:create-link-async").id("create-link-async").removeHeader("*").setHeader(Exchange.HTTP_METHOD, constant("POST"))
                 .setHeader("X-Date", simple(ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT)))
                 .setHeader("Authorization", simple("Bearer ${exchangeProperty." + ACCESS_TOKEN + "}"))
-                .setHeader("X-Callback-URL", simple(hostURL + "/links/callback"))
+                .setHeader("X-Callback-URL", simple(hostURL + "/links/callback/${exchangeProperty." + CORRELATION_ID + "}"))
                 .setHeader("X-CorrelationID", simple("${exchangeProperty." + CORRELATION_ID + "}"))
                 .setHeader("Content-Type", constant("application/json")).setBody(exchange -> exchange.getProperty(LINKS_REQUEST_BODY))
                 .marshal().json(JsonLibrary.Jackson).log(LoggingLevel.INFO, "Links Request Body: ${body}")
@@ -106,10 +95,12 @@ public class LinksRoute extends RouteBuilder {
         /**
          * Links API callback
          */
-        from("rest:PUT:/links/callback").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
+        from("rest:PUT:/links/callback/{id}").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
                 .json(JsonLibrary.Jackson, RequestStateDTO.class).process(exchange -> {
-                    String serverUUID = exchange.getIn().getBody(RequestStateDTO.class).getServerCorrelationId();
-                    exchange.setProperty(CORRELATION_ID, correlationIDStore.getClientCorrelation(serverUUID));
+                    exchange.setProperty(CORRELATION_ID, exchange.getIn().getHeader("id"));
+                    exchange.setProperty(TRANSACTION_CORRELATION_ID, exchange.getIn().getHeader("id"));
+                    // or it would go on to the provider as a request header
+                    exchange.getIn().removeHeader("id");
                 }).choice().when(exchange -> exchange.getIn().getBody(RequestStateDTO.class).getStatus().equals("completed"))
                 .setProperty(LINK_CREATE_FAILED, constant(false)).setProperty(RESPONSE_OBJECT_TYPE, constant("links"))
                 .to("direct:response-route").choice().when(exchange -> exchange.getProperty(RESPONSE_OBJECT_AVAILABLE, Boolean.class))

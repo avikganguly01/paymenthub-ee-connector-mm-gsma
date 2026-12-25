@@ -35,9 +35,6 @@ public class ReversalRoute extends RouteBuilder {
 
     private final String baseURL;
 
-    @Autowired
-    private CorrelationIDStore correlationIDStore;
-
     private Logger logger = LoggerFactory.getLogger(this.getClass());
 
     public ReversalRoute(GsmaProperties gsmaProperties) {

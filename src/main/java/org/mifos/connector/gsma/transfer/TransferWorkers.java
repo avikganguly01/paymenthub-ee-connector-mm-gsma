@@ -14,6 +14,7 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.RECEIVING_CU
 import static org.mifos.connector.gsma.camel.config.CamelProperties.RECEIVING_TENANT;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.SENDER_AMOUNT;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.SENDER_CURRENCY;
+import static org.mifos.connector.gsma.camel.config.CamelProperties.SERVER_CORRELATION;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_TYPE;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSACTION_FAILED;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSFER_RETRY_COUNT;
@@ -22,15 +23,14 @@ import static org.mifos.connector.gsma.zeebe.ZeebeMessages.TRANSFER_RESPONSE;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.client.ZeebeClient;
 import jakarta.annotation.PostConstruct;
-import java.time.Duration;
 import java.util.Map;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.support.DefaultExchange;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
-import org.mifos.connector.gsma.config.ZeebeProperties;
 import org.mifos.connector.gsma.zeebe.JobVariables;
+import org.mifos.connector.gsma.zeebe.WorkflowMessages;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,7 +55,7 @@ public class TransferWorkers {
     private CamelContext camelContext;
 
     @Autowired
-    private ZeebeProperties zeebeProperties;
+    private WorkflowMessages workflowMessages;
 
     @Value("${zeebe.client.evenly-allocated-max-jobs}")
     private int workerMaxJobs;
@@ -81,11 +81,14 @@ public class TransferWorkers {
             exchange.setProperty(GSMA_AUTHORIZATION_CODE, variables.get(GSMA_AUTHORIZATION_CODE));
             logger.info("Payee Tenant ID: {}", variables.get("payeeTenantId"));
             producerTemplate.send("direct:transfer-route", exchange);
+            String serverCorrelationId = exchange.getProperty(SERVER_CORRELATION, String.class);
+            if (serverCorrelationId != null) {
+                variables.put(SERVER_CORRELATION, serverCorrelationId);
+            }
             variables.put(TRANSACTION_FAILED, false);
             // added to pass the transaction request api not found error
             variables.put("payeeTenantId", exchange.getProperty("payeeTenantId"));
-            zeebeClient.newPublishMessageCommand().messageName(TRANSFER_RESPONSE).correlationKey(transactionId)
-                    .timeToLive(Duration.ofMillis(zeebeProperties.client().ttl())).variables(variables).send();
+            workflowMessages.publish(TRANSFER_RESPONSE, transactionId, variables);
             client.newCompleteCommand(job.getKey()).variables(variables).send().join();
         }).name("initiateTransfer").maxJobsActive(workerMaxJobs).open();
 

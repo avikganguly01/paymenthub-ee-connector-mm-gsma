@@ -19,7 +19,6 @@ import org.mifos.connector.common.gsma.dto.LinksDTO;
 import org.mifos.connector.common.gsma.dto.ResponseLinkDTO;
 import org.mifos.connector.gsma.auth.AccessTokenStore;
 import org.mifos.connector.gsma.config.GsmaProperties;
-import org.mifos.connector.gsma.transfer.CorrelationIDStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,9 +29,6 @@ public class TransactionResponseRoute extends RouteBuilder {
 
     @Autowired
     private AccessTokenStore accessTokenStore;
-
-    @Autowired
-    private CorrelationIDStore correlationIDStore;
 
     private final String baseURL;
 

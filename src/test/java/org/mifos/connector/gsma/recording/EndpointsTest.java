@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -249,7 +250,7 @@ class EndpointsTest extends GsmaRecording {
     }
 
     private String callBack(String path, String state) {
-        return describe(send("PUT", path, state(state)));
+        return describe(send("PUT", path + "/" + transactionId, state(state)));
     }
 
     @Test
@@ -322,23 +323,13 @@ class EndpointsTest extends GsmaRecording {
         sent(jobType, status);
         ZEEBE.failMessages(Status.Code.UNAVAILABLE);
 
-        assertThat(send("PUT", path, state(FAILED)).statusCode()).isGreaterThanOrEqualTo(500);
-    }
-
-    @Test
-    void today_aCallbackWithAnUnknownIdIsNotAnnounced() {
-        assertThat(callBack("/bills/payment/callback", COMPLETED)).isEqualTo("500 " + STACK_TRACE);
-        assertThat(callBack("/bills/payment/callback", FAILED)).isEqualTo("500 " + STACK_TRACE);
-        assertThat(callBack("/links/callback", FAILED)).isEqualTo("500 " + STACK_TRACE);
-        assertThat(messages()).isEmpty();
+        assertThat(send("PUT", path + "/" + transactionId, state(FAILED)).statusCode()).isGreaterThanOrEqualTo(500);
     }
 
     @ParameterizedTest
-    @ValueSource(ints = { 200, 404 })
-    void today_aCompletedLinkWithAnUnknownIdGetsTheProvidersStatus(int status) {
-        answer(PROVIDER, status, "{\"link\":\"links/other\"}");
-
-        assertThat(callBack("/links/callback", COMPLETED)).isEqualTo(status + " " + STACK_TRACE);
+    @ValueSource(strings = { "/bills/payment/callback", "/links/callback" })
+    void anAddressWithoutOurIdIsGone(String path) {
+        assertThat(send("PUT", path, state(FAILED)).statusCode()).isEqualTo(404);
         assertThat(messages()).isEmpty();
     }
 
@@ -385,8 +376,8 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @CsvSource({ "POST, /bills/payment", "POST, /links", "POST, /account/debitmandate/msisdn/1", "PUT, /bills/payment/callback",
-            "PUT, /links/callback" })
+    @CsvSource({ "POST, /bills/payment", "POST, /links", "POST, /account/debitmandate/msisdn/1", "PUT, /bills/payment/callback/client-1",
+            "PUT, /links/callback/client-1" })
     void today_brokenJsonIsAnsweredWithAStackTrace(String method, String path) {
         assertThat(describe(send(method, path, "{\"payer\":"))).isEqualTo("500 " + STACK_TRACE);
         assertThat(received()).isEmpty();
@@ -401,11 +392,11 @@ class EndpointsTest extends GsmaRecording {
 
         LoggedRequest sent = requests(PROVIDER).getFirst();
         assertThat(sent.getHeader("X-CorrelationID")).matches("[0-9a-f-]{36}");
-        assertThat(sent.getHeader("X-Callback-URL")).isEqualTo(callback);
+        assertThat(sent.getHeader("X-Callback-URL")).isEqualTo(callback + "/" + sent.getHeader("X-CorrelationID"));
     }
 
     @Test
-    void today_messagesHaveNoIdAndWait30SecondsOrAnHour() {
+    void everyMessageHasAnIdAndWaits5Minutes() {
         answer(PROVIDER, 400, REFUSAL);
         answer(CHANNEL, 200, state(COMPLETED));
         List.of("checkAccountStatus", "billsPayment", "createAccountLink", "quote-gsma-payer", "initiateTransfer", "transactionState")
@@ -417,7 +408,7 @@ class EndpointsTest extends GsmaRecording {
 
         assertThat(ZEEBE.messages())
                 .extracting(message -> message.name() + " " + message.messageId() + " " + message.timeToLive().toSeconds())
-                .containsOnly("accountStatus null 30", "transferResponse null 30", "linkResponse null 30", "gsmaQuoteResponse null 30",
-                        "transfer-message null 3600");
+                .containsOnly(Stream.of("accountStatus", "transferResponse", "linkResponse", "gsmaQuoteResponse", "transfer-message")
+                        .map(name -> name + " " + transactionId + "-" + name + " 300").toArray(String[]::new));
     }
 }

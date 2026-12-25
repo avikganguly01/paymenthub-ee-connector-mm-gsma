@@ -30,7 +30,6 @@ import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.gsma.auth.AccessTokenStore;
 import org.mifos.connector.gsma.config.ConnectorCamelProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
-import org.mifos.connector.gsma.transfer.CorrelationIDStore;
 import org.mifos.connector.gsma.transfer.TransferResponseProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,9 +38,6 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class BillsRoute extends RouteBuilder {
-
-    @Autowired
-    private CorrelationIDStore correlationIDStore;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -125,7 +121,7 @@ public class BillsRoute extends RouteBuilder {
         from("direct:bills-payment").id("bills-payment").removeHeader("*").setHeader(Exchange.HTTP_METHOD, constant("POST"))
                 .setHeader("X-Date", simple(ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT)))
                 .setHeader("Authorization", simple("Bearer ${exchangeProperty." + ACCESS_TOKEN + "}"))
-                .setHeader("X-Callback-URL", simple(hostURL + "/bills/payment/callback"))
+                .setHeader("X-Callback-URL", simple(hostURL + "/bills/payment/callback/${exchangeProperty." + CORRELATION_ID + "}"))
                 .setHeader("X-CorrelationID", simple("${exchangeProperty." + CORRELATION_ID + "}"))
                 .setHeader("Content-Type", constant("application/json")).setBody(exchange -> exchange.getProperty(BILLS_REQUEST_BODY))
                 .marshal().json(JsonLibrary.Jackson).log(LoggingLevel.INFO, "Links Request Body: ${body}")
@@ -135,10 +131,9 @@ public class BillsRoute extends RouteBuilder {
         /**
          * Callback for bill payment
          */
-        from("rest:PUT:/bills/payment/callback").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
+        from("rest:PUT:/bills/payment/callback/{id}").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
                 .json(JsonLibrary.Jackson, RequestStateDTO.class).process(exchange -> {
-                    String serverUUID = exchange.getIn().getBody(RequestStateDTO.class).getServerCorrelationId();
-                    exchange.setProperty(TRANSACTION_ID, correlationIDStore.getClientCorrelation(serverUUID));
+                    exchange.setProperty(TRANSACTION_ID, exchange.getIn().getHeader("id"));
                 }).choice().when(exchange -> exchange.getIn().getBody(RequestStateDTO.class).getStatus().equals("completed"))
                 .setProperty(TRANSACTION_FAILED, constant(false)).otherwise()
                 .process(exchange -> exchange.setProperty(ERROR_INFORMATION,
