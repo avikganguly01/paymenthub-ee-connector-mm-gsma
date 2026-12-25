@@ -189,7 +189,7 @@ public class ProviderClient {
         JsonNode json = reply.json();
         String state = json.path("status").asText().toLowerCase(Locale.ROOT);
         boolean later = reply.status() == 202 || json.hasNonNull("serverCorrelationId") || REQUEST_STATES.contains(state);
-        boolean failed = json.has("errorCategory") || state.equals("failed");
+        boolean failed = json.has("errorCategory") || json.hasNonNull("errorCode") || state.equals("failed");
         if (failed || !later && (reply.status() > 201 || !json.isObject() || json.isEmpty())) {
             throw unclear(reply, question);
         }

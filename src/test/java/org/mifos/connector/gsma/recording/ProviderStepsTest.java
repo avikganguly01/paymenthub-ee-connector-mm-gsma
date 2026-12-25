@@ -89,7 +89,9 @@ class ProviderStepsTest extends GsmaRecording {
     @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
             {"transactionStatus":"failed"}
             {"transactionStatus":"completed","billPaymentStatus":"unpaid"}
+            {"transactionStatus":"pending","billPaymentStatus":"failed"}
             {"amountPaid":"10","status":"Rejected"}
+            {"amountPaid":"10","errorCode":"x"}
             {"amountPaid":"10","billPaymentStatus":{"code":"failed"}}
             {"message":"x"}
             {"linkReference":"link-1"}
