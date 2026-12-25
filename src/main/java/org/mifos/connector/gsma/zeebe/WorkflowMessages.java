@@ -9,8 +9,8 @@ import org.mifos.connector.gsma.config.ZeebeProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * Tells a waiting workflow about a result. Zeebe keeps the first message per transaction and name. A later one is
- * dropped, even with another result, and counts as sent.
+ * Tells a waiting workflow about a result. While the first message per transaction and name lives, Zeebe drops a later
+ * one, even with another result, and it counts as sent.
  */
 @Component
 public class WorkflowMessages {
