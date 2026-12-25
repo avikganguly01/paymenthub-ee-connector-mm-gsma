@@ -56,13 +56,13 @@ class IdsAndCallbacksTest extends GsmaRecording {
                 .map(request -> request.getHeader("X-CorrelationID")).toList();
     }
 
-    // initiateIntTransfer and initiatePayeeDeposit share the request's route, but send nothing yet
-    @Test
-    void aDepositCarriesTheTransactionId() {
+    @ParameterizedTest
+    @ValueSource(strings = { "initiateTransfer", "initiateIntTransfer", "initiatePayeeDeposit" })
+    void aDepositCarriesTheTransactionId(String jobType) {
         answer(CHANNEL, 200, state(PENDING));
 
-        run("initiateTransfer", job());
-        run("initiateTransfer", job());
+        run(jobType, job());
+        run(jobType, job());
 
         assertThat(requests(CHANNEL)).extracting(request -> request.getHeader("X-CorrelationID")).containsExactly(transactionId,
                 transactionId);

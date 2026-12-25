@@ -11,7 +11,7 @@ camel:
 zeebe:
   client:
     max-execution-threads: 100
-    number-of-workers: 8
+    number-of-workers: 15
     evenly-allocated-max-jobs: "#{${zeebe.client.max-execution-threads} / ${zeebe.client.number-of-workers}}"
     # longer than the 5 minutes of a job, so that a job that runs again still finds its message there
     ttl: 900000

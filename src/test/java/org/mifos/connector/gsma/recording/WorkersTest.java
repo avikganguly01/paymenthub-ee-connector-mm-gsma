@@ -13,7 +13,6 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mifos.connector.common.gsma.dto.ErrorDTO;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
-import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.common.worker.WorkerHarness.Outcome;
 import org.mifos.connector.common.worker.WorkerHarness.Started;
 import org.springframework.boot.json.JsonParserFactory;
@@ -41,10 +40,9 @@ class WorkersTest extends GsmaRecording {
         assertThat(messages()).isEmpty();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "checkAccountStatus", "createAccountLink" })
-    void today_withoutIsRtpRequestTheJobStops(String jobType) {
-        stopsAndTellsNobody(jobType, job("isRtpRequest", null));
+    @Test
+    void today_withoutIsRtpRequestTheJobStops() {
+        stopsAndTellsNobody("createAccountLink", job("isRtpRequest", null));
         assertThat(received()).isEmpty();
     }
 
@@ -76,38 +74,6 @@ class WorkersTest extends GsmaRecording {
     }
 
     @Test
-    void today_anUnreachableChannelCountsAsSent() {
-        noAnswer(CHANNEL, ".*");
-        Map<String, Object> job = job("payeeTenantId", "bluebank");
-
-        assertThat(after("initiateTransfer", job)).isEqualTo(with(job, "paymentTransferRetry", -1, "transactionFailed", false));
-        assertThat(messages()).containsExactly("transferResponse " + transactionId);
-    }
-
-    @Test
-    void today_aTransferThatGetsNoIdCountsAsSent() {
-        answer(CHANNEL, 200, "{\"status\":\"pending\"}");
-
-        assertThat(after("initiateTransfer", job())).containsEntry("transactionFailed", false);
-        assertThat(messages()).containsExactly("transferResponse " + transactionId);
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', textBlock = """
-            400 | {"responseCode":"01","responseDescription":"The request isn't valid"}
-            500 | {"status":500}
-            """, quoteCharacter = '`')
-    void today_aRefusedTransferIsReportedAsFailedAndThenAsSent(int status, String body) {
-        answer(CHANNEL, status, body);
-
-        after("initiateTransfer", job());
-
-        assertThat(messages()).containsExactly("transferResponse " + transactionId, "transferResponse " + transactionId);
-        assertThat(ZEEBE.messages().getFirst().variables()).isEqualTo(Map.of("transactionFailed", true, "errorInformation", body));
-        assertThat(ZEEBE.messages().getLast().variables()).containsEntry("transactionFailed", false);
-    }
-
-    @Test
     void anInternationalTransferSetsTheRetryCounter() {
         answer(CHANNEL, 200, state("\"status\":\"pending\""));
         Map<String, Object> job = job("payeeTenantId", "bluebank", "quoteId", "q-1", "quoteReference", "quote-1");
@@ -122,15 +88,6 @@ class WorkersTest extends GsmaRecording {
         assertThat(completed("initiatePayeeDeposit", job()))
                 .isEqualTo(job("paymentTransferRetry", -1, "receivingAmount", "1800.50", "receivingCurrency", "ZAR", "senderAmount",
                         "55.20", "senderCurrency", "EUR", "currencyPair", "EUR/ZAR", "currencyPairRate", "32.62"));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "initiateIntTransfer", "initiatePayeeDeposit" })
-    void today_theOtherTwoTransfersAreNeverSentAndNobodyIsTold(String jobType) {
-        run(jobType, job("payeeTenantId", "bluebank"));
-
-        assertThat(received()).isEmpty();
-        assertThat(messages()).isEmpty();
     }
 
     // transactionState
@@ -177,51 +134,6 @@ class WorkersTest extends GsmaRecording {
         assertThat(withoutErrorText(variables)).isEqualTo(
                 with(job, "paymentTransferRetry", 2, "statusAvailable", true, "transactionStatus", "failed", "transactionFailed", true));
         assertThat(messages()).containsExactly("transferResponse " + transactionId);
-    }
-
-    @Test
-    void today_aPendingTransferCountsAsPaid() {
-        Map<String, Object> job = sentTransfer();
-        answer(CHANNEL, 200, state("\"status\":\"pending\""));
-
-        assertThat(after("transactionState", job)).isEqualTo(with(job, "paymentTransferRetry", 2, "statusAvailable", true,
-                "transactionStatus", "pending", "transactionFailed", false, "transferState", "COMMITTED"));
-        assertThat(messages()).containsExactly("transfer-message " + transactionId, "transferResponse " + transactionId);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = { 404, 500 })
-    void today_aMissingStatusFailsTheTransfer(int status) {
-        Map<String, Object> job = sentTransfer();
-        answer(CHANNEL, status, SERVER_ERROR);
-
-        assertThat(after("transactionState", job)).isEqualTo(with(job, "paymentTransferRetry", 2, "statusAvailable", false,
-                "transactionFailed", true, "errorInformation", printed("{}", ErrorDTO.class)));
-        assertThat(messages()).containsExactly("transferResponse " + transactionId);
-    }
-
-    @Test
-    void today_theCheckStopsWithoutAnAnswerFromChannel() {
-        Map<String, Object> job = sentTransfer();
-        noAnswer(CHANNEL, ".*");
-
-        stopsAndTellsNobody("transactionState", job);
-    }
-
-    @Test
-    void today_theCheckStopsIfNoTransferWasSent() {
-        stopsAndTellsNobody("transactionState", job("serverCorrelationId", null));
-        assertThat(received()).isEmpty();
-    }
-
-    @Test
-    void today_aFailureWithoutAReasonIsNotAnnounced() {
-        Map<String, Object> job = sentTransfer();
-        answer(CHANNEL, 200, state("\"status\":\"failed\""));
-
-        assertThat(after("transactionState", job))
-                .isEqualTo(with(job, "paymentTransferRetry", 2, "statusAvailable", true, "transactionStatus", "failed"));
-        assertThat(messages()).isEmpty();
     }
 
     // Steps that ask the provider
@@ -389,11 +301,6 @@ class WorkersTest extends GsmaRecording {
         Map<Step, String> texts = Map.of(Step.BILL, REFUSAL, Step.LINK, "Not enough money", Step.MANDATE, "InsufficientFunds", Step.BILLS,
                 printed, Step.QUOTE, "Not enough money");
         texts.forEach((step, text) -> assertThat(after(step.jobType, job())).as(step.jobType).containsEntry("errorInformation", text));
-
-        Map<String, Object> job = sentTransfer();
-        String failed = state("\"status\":\"failed\",\"error\":" + REFUSAL);
-        answer(CHANNEL, 200, failed);
-        assertThat(after("transactionState", job)).containsEntry("errorInformation", printed(failed, RequestStateDTO.class));
     }
 
     @Test

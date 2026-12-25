@@ -11,6 +11,7 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.CORRELATION_
 import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER_TYPE;
+import static org.mifos.connector.gsma.camel.config.CamelProperties.SERVER_CORRELATION;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSACTION_FAILED;
 
@@ -97,6 +98,18 @@ public class BillsRoute extends RouteBuilder {
                     exchange.setProperty(BILLS_CALL_FAILED, true);
                     exchange.setProperty(ERROR_INFORMATION, exchange.getIn().getBody(ErrorDTO.class).toString());
                 });
+
+        /**
+         * Bill payment response handler
+         */
+        from("direct:transaction-response-handler").id("transaction-response-handler").choice()
+                .when(header("CamelHttpResponseCode").isEqualTo("200")).log(LoggingLevel.INFO, "Transaction request successful").unmarshal()
+                .json(JsonLibrary.Jackson, RequestStateDTO.class)
+                .process(exchange -> exchange.setProperty(SERVER_CORRELATION,
+                        exchange.getIn().getBody(RequestStateDTO.class).getServerCorrelationId()))
+                .otherwise().log(LoggingLevel.ERROR, "Transaction request unsuccessful").process(exchange -> {
+                    exchange.setProperty(TRANSACTION_ID, exchange.getProperty(CORRELATION_ID));
+                }).setProperty(TRANSACTION_FAILED, constant(true)).process(transferResponseProcessor);
 
         /**
          * API call to get bill companies for an account
