@@ -315,6 +315,10 @@ class EndpointsTest extends GsmaRecording {
         noAnswer(PROVIDER, ".*");
         assertThat(send("PUT", "/links/callback/" + transactionId, state(COMPLETED)).statusCode()).isGreaterThanOrEqualTo(500);
 
+        answer(PROVIDER, "/mm/responses/.*", 200, "{\"link\":\"links/l-1\"}");
+        answer(PROVIDER, "/mm/links/l-1", 200, "{\"status\":\"active\"}");
+        assertThat(send("PUT", "/links/callback/" + transactionId, state(COMPLETED)).statusCode()).isGreaterThanOrEqualTo(500);
+
         assertThat(messages()).isEmpty();
     }
 

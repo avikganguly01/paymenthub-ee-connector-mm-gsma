@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.UUID;
 import org.mifos.connector.common.gsma.dto.AuthorizationCodeDTO;
+import org.mifos.connector.common.worker.TryAgainException;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.mifos.connector.gsma.provider.ProviderClient;
 import org.mifos.connector.gsma.provider.ProviderClient.Answer;
@@ -36,6 +37,9 @@ public class AuthorizationCodeService {
             return answer;
         }
         String code = objectMapper.readValue(answer.json(), AuthorizationCodeDTO.class).getAuthorisationCode();
+        if (!StringUtils.hasText(code)) {
+            throw new TryAgainException("The provider's answer to request " + correlationId + " has no authorization code");
+        }
         return new Answer(answer.finished(), 201, code, answer.serverCorrelationId());
     }
 }

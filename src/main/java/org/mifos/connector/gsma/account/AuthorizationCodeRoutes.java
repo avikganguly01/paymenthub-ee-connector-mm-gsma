@@ -52,8 +52,9 @@ public class AuthorizationCodeRoutes extends RouteBuilder {
                 status = error.getStatusCode().value();
                 contentType = error.getResponseHeaders().getFirst(Exchange.CONTENT_TYPE);
                 body = error.getResponseBodyAsString();
+                logger.warn("{} failed: the provider answered HTTP {}", exchange.getFromEndpoint(), status);
             } else {
-                // the text of another exception can quote an answer, and an ID from the address can have line breaks
+                // only the texts we write ourselves, on one line
                 logger.warn("{} failed: {}", exchange.getFromEndpoint(),
                         failure instanceof TryAgainException ? failure.getMessage().replaceAll("\\v", " ")
                                 : failure.getClass().getSimpleName());

@@ -375,8 +375,16 @@ class WorkersTest extends GsmaRecording {
     }
 
     @Test
+    void aQuoteForAnUnreadableTransferIsNotTriedAgain() {
+        assertThat(ZEEBE.run("quote-gsma-payer", job("gsmaChannelRequest", "{")).retriesLeft()).isZero();
+        assertThat(received()).isEmpty();
+        assertThat(messages()).isEmpty();
+    }
+
+    @Test
     void today_theErrorTextDiffersFromStepToStep() {
         answer(PROVIDER, 400, REFUSAL);
+        answer(PROVIDER, "/mm/responses/.*", 404, "{}");
         String printed = printed(REFUSAL, ErrorDTO.class);
         Map<Step, String> texts = Map.of(Step.BILL, REFUSAL, Step.LINK, "Not enough money", Step.MANDATE, "InsufficientFunds", Step.BILLS,
                 printed, Step.QUOTE, "Not enough money");

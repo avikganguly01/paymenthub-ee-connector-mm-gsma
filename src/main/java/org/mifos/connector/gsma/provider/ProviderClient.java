@@ -45,6 +45,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class ProviderClient {
 
     private static final Set<String> CATEGORIES = Set.of("BusinessRule", "Validation", "Identification");
+    /** The status of a request. Even a completed one is not the created object itself. */
+    private static final Set<String> REQUEST_STATES = Set.of("pending", "completed");
     /** Nothing, or a . or .. between slashes: with these the rest would be another address. */
     private static final Pattern MISLEADING = Pattern.compile("^$|(^|/)\\.\\.?(/|$)");
 
@@ -77,10 +79,11 @@ public class ProviderClient {
         }
     }
 
+    /** The provider answered the question for the result with 404. */
     private static final class NoResultException extends TryAgainException {
 
         NoResultException(String correlationId) {
-            super("The provider has no result yet for " + correlationId);
+            super("The provider has no result for " + correlationId);
         }
     }
 
@@ -121,11 +124,12 @@ public class ProviderClient {
         if (!reply.isGsmaError()) {
             throw unclear(reply, question);
         }
-        // This can be a repeat that is refused only because the first request took the money, so the first result
+        // A repeat can be refused only because the first request took the money, so what is known of the first one
         // counts.
-        Optional<String> first = firstAnswer(correlationId);
-        if (first.isPresent()) {
-            return new Answer(true, 201, first.get(), null);
+        try {
+            return stored(correlationId);
+        } catch (NoResultException nothing) {
+            // only the answer to this request is left
         }
         if (reply.isDuplicate()) {
             return new Answer(false, 202, reply.body(), null);
@@ -136,17 +140,27 @@ public class ProviderClient {
     /** What the provider stored for this ID; empty while it has no result yet. */
     public Optional<String> firstAnswer(String correlationId) {
         try {
-            return Optional.of(result(String.class, correlationId));
-        } catch (NoResultException none) {
+            Answer first = stored(correlationId);
+            return first.finished() ? Optional.of(first.json()) : Optional.empty();
+        } catch (NoResultException nothing) {
             return Optional.empty();
         }
     }
 
     /** The same, but it is an exception too if there is no result yet. */
     public <T> T result(Class<T> type, String correlationId) {
+        Answer first = stored(correlationId);
+        if (!first.finished()) {
+            throw new TryAgainException("The provider is still working on " + correlationId);
+        }
+        return read(type, new Reply(first.status(), HttpHeaders.EMPTY, first.json(), parse(first.json())), "request " + correlationId);
+    }
+
+    /** What the first request with this ID led to, or what is known of it so far. */
+    private Answer stored(String correlationId) {
         String question = "the question for the result of " + correlationId;
         Reply response = send(http.get().uri(address("/responses/{id}", correlationId)), question);
-        if (response.status() == 404 || response.isGsmaError()) {
+        if (response.status() == 404) {
             throw because(response, new NoResultException(correlationId));
         }
         if (response.status() != 200) {
@@ -160,17 +174,15 @@ public class ProviderClient {
         if (path.startsWith("errors/")) {
             throw refusalOrUnclear(new Reply(400, result.headers(), result.body(), result.json()), question);
         }
-        if (!isFinished(result, question)) {
-            throw new NoResultException(correlationId);
-        }
-        return read(type, result, question);
+        boolean finished = isFinished(result, question);
+        return new Answer(finished, finished ? 201 : 202, result.body(), result.json().path("serverCorrelationId").asText(null));
     }
 
     /** Whether a 2xx answer has the created object, and not a request that is still being worked on. */
     private static boolean isFinished(Reply reply, String question) {
         JsonNode json = reply.json();
         String state = json.path("status").asText();
-        boolean later = reply.status() == 202 || json.hasNonNull("serverCorrelationId") || state.equals("pending");
+        boolean later = reply.status() == 202 || json.hasNonNull("serverCorrelationId") || REQUEST_STATES.contains(state);
         boolean failed = json.has("errorCategory") || state.equals("failed");
         if (failed || !later && (reply.status() > 201 || !json.isObject() || json.isEmpty())) {
             throw unclear(reply, question);
@@ -251,7 +263,7 @@ public class ProviderClient {
     private <T> T read(Class<T> type, Reply reply, String question) {
         try {
             T value = type == String.class ? type.cast(reply.body()) : json.treeToValue(reply.json(), type);
-            if (value != null && !reply.json().isMissingNode()) {
+            if (value != null && !reply.json().isMissingNode() && !reply.json().has("errorCategory")) {
                 return value;
             }
         } catch (JsonProcessingException unreadable) {

@@ -13,15 +13,20 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mifos.connector.common.worker.WorkerHarness.Message;
 import org.mifos.connector.common.worker.WorkerHarness.Outcome;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 
+@ExtendWith(OutputCaptureExtension.class)
 class IdsAndCallbacksTest extends GsmaRecording {
 
     private static final String PENDING = "\"status\":\"pending\"";
@@ -109,6 +114,24 @@ class IdsAndCallbacksTest extends GsmaRecording {
         get("/account/authcode/MSISDN/1");
 
         assertThat(idsSent()).hasSize(3).doesNotHaveDuplicates().startsWith("id-1").doesNotContainNull();
+    }
+
+    @Test
+    void anIdOfAnotherRequestGivesNoCode() {
+        answer(PROVIDER, 201, "{\"transactionReference\":\"ref-1\"}");
+
+        assertThatThrownBy(() -> get("/account/authcode/MSISDN/1", "id-1")).isInstanceOf(HttpServerErrorException.class);
+    }
+
+    @Test
+    void aFailureIsOneLineInTheLog(CapturedOutput log) {
+        answer(PROVIDER, 404, "{}");
+        assertThatThrownBy(() -> get("/transaction/reverse/client-1")).isInstanceOf(HttpClientErrorException.NotFound.class);
+        noAnswer(PROVIDER, ".*");
+        assertThatThrownBy(() -> get("/transaction/reverse/client-1%0Amore")).isInstanceOf(HttpServerErrorException.class);
+
+        assertThat(log.getOut().lines()).anyMatch(line -> line.endsWith("the provider answered HTTP 404"))
+                .anyMatch(line -> line.contains(" failed: No answer from the provider") && line.contains("client-1 more"));
     }
 
     @Test

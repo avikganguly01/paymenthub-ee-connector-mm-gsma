@@ -105,9 +105,12 @@ public class LinksRoute extends RouteBuilder {
                     exchange.setProperty(CORRELATION_ID, id);
                     exchange.setProperty(TRANSACTION_CORRELATION_ID, id);
                 }).choice().when(exchange -> exchange.getIn().getBody(RequestStateDTO.class).getStatus().equals("completed"))
-                .process(exchange -> exchange.setProperty(LINK_REFERENCE,
-                        provider.result(LinksDTO.class, exchange.getProperty(CORRELATION_ID, String.class)).getLinkReference()))
-                .setProperty(LINK_CREATE_FAILED, constant(false)).otherwise()
+                .process(exchange -> {
+                    String reference = provider.result(LinksDTO.class, exchange.getProperty(CORRELATION_ID, String.class))
+                            .getLinkReference();
+                    Assert.hasText(reference, "The provider's link has no reference");
+                    exchange.setProperty(LINK_REFERENCE, reference);
+                }).setProperty(LINK_CREATE_FAILED, constant(false)).otherwise()
                 .process(exchange -> exchange.setProperty(ERROR_INFORMATION,
                         exchange.getIn().getBody(RequestStateDTO.class).getError().getErrorDescription()))
                 .setProperty(LINK_CREATE_FAILED, constant(true)).end().process(linksResponseProcessor);

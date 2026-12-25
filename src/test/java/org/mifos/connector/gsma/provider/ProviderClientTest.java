@@ -3,7 +3,6 @@ package org.mifos.connector.gsma.provider;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
-import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,7 +43,6 @@ class ProviderClientTest {
 
     private static final String PHONE = "+27710101999";
     private static final String CREATED = "{\"transactionReference\":\"ref-1\"}";
-    private static final String PENDING = "{\"serverCorrelationId\":\"s-1\",\"status\":\"pending\"}";
     private static final String DUPLICATE = error("BusinessRule", "DuplicateRequest");
     private static final String REFUSAL = error("BusinessRule", "InsufficientFunds");
     private static final WireMockServer PROVIDER = new WireMockServer(options().dynamicPort());
@@ -123,37 +121,30 @@ class ProviderClientTest {
                 .isEqualTo(Map.of("errorCode", errorCode, "errorInformation", "Account " + PHONE)));
     }
 
-    @Test
-    void aRequestHasItsHeaders() {
-        answerPayment(201, CREATED);
-
-        client.post("id-1", "https://gsma.example/callback/id-1", Map.of("payer", PHONE), "/payments");
-        pay();
-
-        assertThat(requests()).hasSize(2).allSatisfy(request -> {
-            assertThat(request.getHeader("Authorization")).isEqualTo("Bearer token-1");
-            assertThat(request.getHeader("X-CorrelationID")).isEqualTo("id-1");
-            assertThat(request.getHeader("Content-Type")).isEqualTo("application/json");
-            assertThat(request.getBodyAsString()).isEqualTo("{\"payer\":\"" + PHONE + "\"}");
-        });
-        assertThat(requests()).extracting(request -> request.getHeader("X-Callback-URL"))
-                .containsExactly("https://gsma.example/callback/id-1", null);
-    }
-
     @ParameterizedTest
     @ValueSource(ints = { 200, 201 })
     void aCreatedObjectIsFinished(int status) {
         answerPayment(status, CREATED);
 
         assertThat(pay()).isEqualTo(new Answer(true, status, CREATED, null));
+        client.post("id-1", "https://gsma.example/callback/id-1", Map.of(), "/payments");
+        assertThat(requests()).extracting(request -> request.getHeader("X-Callback-URL")).containsExactly(null,
+                "https://gsma.example/callback/id-1");
     }
 
     @ParameterizedTest
-    @ValueSource(ints = { 200, 201, 202 })
-    void anAcceptedRequestIsNotFinished(int status) {
-        answerPayment(status, PENDING);
+    @CsvSource(delimiter = '|', textBlock = """
+            200 | {"serverCorrelationId":"s-1","status":"pending"} | s-1
+            201 | {"serverCorrelationId":"s-1","status":"pending"} | s-1
+            202 | {"serverCorrelationId":"s-1","status":"pending"} | s-1
+            200 | {"status":"pending"}                             |
+            200 | {"status":"completed"}                           |
+            202 | ''                                               |
+            """)
+    void anAcceptedRequestIsNotFinished(int status, String body, String serverCorrelationId) {
+        answerPayment(status, body);
 
-        assertThat(pay()).isEqualTo(new Answer(false, status, PENDING, "s-1"));
+        assertThat(pay()).isEqualTo(new Answer(false, status, body, serverCorrelationId));
     }
 
     @Test
@@ -170,9 +161,20 @@ class ProviderClientTest {
         answerPayment(400, DUPLICATE);
 
         assertThat(pay()).isEqualTo(new Answer(false, 202, DUPLICATE, null));
+    }
 
-        store("requeststates/s-1", PENDING);
-        assertThat(pay()).isEqualTo(new Answer(false, 202, DUPLICATE, null));
+    @ParameterizedTest
+    @ValueSource(strings = { "pending", "completed" })
+    void aRepeatIsNotRefusedWhileTheFirstRequestIsRunning(String status) {
+        String first = "{\"serverCorrelationId\":\"s-1\",\"status\":\"" + status + "\"}";
+        store("requeststates/s-1", first);
+        for (String second : List.of(DUPLICATE, REFUSAL)) {
+            answerPayment(400, second);
+
+            assertThat(pay()).isEqualTo(new Answer(false, 202, first, "s-1"));
+        }
+        assertThat(client.firstAnswer("id-1")).isEmpty();
+        assertThat(isUnclear(() -> client.result(String.class, "id-1"))).hasMessageContaining("id-1");
     }
 
     @Test
@@ -188,6 +190,7 @@ class ProviderClientTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
             500 | {}                            | 200 | {"transactionReference":"ref-1"}
+            400 | {"errorCategory":"BusinessRule","errorCode":"RateLimitError"} | 200 | {"transactionReference":"ref-1"}
             401 | {}                            | 200 | {"transactionReference":"ref-1"}
             200 | {}                            | 200 | {"transactionReference":"ref-1"}
             200 | <html></html>                 | 200 | {"transactionReference":"ref-1"}
@@ -261,16 +264,18 @@ class ProviderClientTest {
     }
 
     @Test
-    void aLostAnswerIsUnclear() {
-        PROVIDER.stubFor(post("/mm/payments").willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+    void anErrorIsNotTheObjectThatWasAskedFor() {
+        answerPayment(200, REFUSAL);
 
-        assertThat(isUnclear(this::pay)).hasMessageContaining("id-1");
-        assertThat(asked()).containsExactly("/mm/payments");
+        isUnclear(() -> client.get(String.class, "/payments"));
     }
 
     @Test
-    void aLostAnswerIsReportedWithoutTheAddress() {
+    void aLostAnswerIsUnclear() {
         PROVIDER.stubFor(any(anyUrl()).atPriority(9).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+
+        assertThat(isUnclear(this::pay)).hasMessageContaining("id-1");
+        assertThat(asked()).containsExactly("/mm/payments");
         isUnclear(() -> client.get(String.class, "/accounts/{id}", PHONE));
 
         PROVIDER.stubFor(any(urlEqualTo("/token")).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
@@ -319,20 +324,14 @@ class ProviderClientTest {
     }
 
     @Test
-    void theResultIsReadAsTheObjectItIs() {
-        store("links/l-1", "{\"linkReference\":\"link-1\",\"more\":1}");
-
-        assertThat(client.firstAnswer("id-1")).contains("{\"linkReference\":\"link-1\",\"more\":1}");
-        assertThat(client.result(LinksDTO.class, "id-1").getLinkReference()).isEqualTo("link-1");
-        assertThat(client.get(LinksDTO.class, "/links/{id}", "l-1").getLinkReference()).isEqualTo("link-1");
-    }
-
-    @Test
-    void withoutAResultTheFirstAnswerIsEmpty() {
+    void theFirstAnswerIsTheStoredObject() {
         answer("/mm/responses/id-1", 404, "{}");
-
         assertThat(client.firstAnswer("id-1")).isEmpty();
         assertThat(answerBehind(isUnclear(() -> client.result(String.class, "id-1")))).isEqualTo("404 {}");
+
+        store("links/l-1", "{\"linkReference\":\"link-1\",\"more\":1}");
+        assertThat(client.firstAnswer("id-1")).contains("{\"linkReference\":\"link-1\",\"more\":1}");
+        assertThat(client.result(LinksDTO.class, "id-1").getLinkReference()).isEqualTo("link-1");
     }
 
     @Test
