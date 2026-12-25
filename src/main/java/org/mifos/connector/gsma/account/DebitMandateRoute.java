@@ -19,8 +19,8 @@ import org.apache.camel.model.dataformat.JsonLibrary;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.gsma.dto.DebitMandateDTO;
 import org.mifos.connector.common.gsma.dto.ErrorDTO;
-import org.mifos.connector.gsma.auth.AccessTokenStore;
 import org.mifos.connector.gsma.config.GsmaProperties;
+import org.mifos.connector.gsma.provider.AccessTokens;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,7 +33,7 @@ public class DebitMandateRoute extends RouteBuilder {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private AccessTokenStore accessTokenStore;
+    private AccessTokens accessTokens;
 
     private final String baseURL;
 
@@ -53,7 +53,7 @@ public class DebitMandateRoute extends RouteBuilder {
          * Base Route for debit mandate
          */
         from("direct:debit-mandate-base").id("debit-mandate-base").log(LoggingLevel.INFO, "Debit Mandate route started")
-                .to("direct:get-access-token").process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokenStore.getAccessToken()))
+                .process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokens.get()))
                 .log(LoggingLevel.INFO, "Got access token, moving on.").to("direct:create-debit-mandate")
                 .log(LoggingLevel.INFO, "Debit Mandate Response: ${body}").choice().when(header("CamelHttpResponseCode").isEqualTo("201"))
                 .log(LoggingLevel.INFO, "Mandate creation request successful").unmarshal().json(JsonLibrary.Jackson, DebitMandateDTO.class)

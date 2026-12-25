@@ -310,14 +310,13 @@ class WorkersTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @CsvSource({ "LINK, 200", "LINK, 201", "MANDATE, 200", "MANDATE, 202", "QUOTE, 200", "QUOTE, 202" })
+    @CsvSource({ "LINK, 200", "LINK, 201", "MANDATE, 200", "MANDATE, 202" })
     void today_onlyOneStatusCountsAsDone(Step step, int status) {
-        isReportedAsFailed(step, status,
-                state("\"linkReference\":\"link-1\",\"mandateReference\":\"mandate-1\",\"quotes\":[{\"quoteId\":\"q-1\"}]"));
+        isReportedAsFailed(step, status, state("\"linkReference\":\"link-1\",\"mandateReference\":\"mandate-1\""));
     }
 
     @ParameterizedTest
-    @EnumSource(names = { "BILL", "LINK", "QUOTE" })
+    @EnumSource(names = { "BILL", "LINK" })
     void today_withoutAnAnswerTheWorkflowIsNotTold(Step step) {
         noAnswer(PROVIDER, ".*");
         assertThat(after(step.jobType, job())).isEqualTo(counted(step));
@@ -333,7 +332,6 @@ class WorkersTest extends GsmaRecording {
         answer(PROVIDER, 503, "<html>Unavailable</html>");
 
         assertThat(after("createAccountLink", job())).isEqualTo(counted(Step.LINK));
-        assertThat(after("quote-gsma-payer", job())).isEqualTo(counted(Step.QUOTE));
         stopsAndTellsNobody("validateBill", job());
     }
 
@@ -349,14 +347,31 @@ class WorkersTest extends GsmaRecording {
         stopsAndTellsNobody("createDebitMandate", job());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "validateBill", "transactionResponse" })
-    void today_withoutAnAnswerTheJobStops(String jobType) {
+    @Test
+    void today_withoutAnAnswerTheJobStops() {
         noAnswer(PROVIDER, ".*");
-        stopsAndTellsNobody(jobType, job());
+        stopsAndTellsNobody("validateBill", job());
 
         answer(TOKENS, 401, "{\"errorCode\":\"401\",\"errorMessage\":\"Unknown client\"}");
-        stopsAndTellsNobody(jobType, job());
+        stopsAndTellsNobody("validateBill", job());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "quote-gsma-payer, gsmaQuoteFailed, true", "transactionResponse, transactionObjectAvailable, false" })
+    void withoutAClearAnswerOnlyTheLastTryFails(String jobType, String variable, boolean value) {
+        noAnswer(PROVIDER, ".*");
+        assertThat(ZEEBE.run(jobType, job()).retriesLeft()).isEqualTo(2);
+        assertThat(messages()).isEmpty();
+        assertThat(after(jobType, job())).containsEntry(variable, value);
+
+        answer(PROVIDER, 503, "<html>Unavailable</html>");
+        assertThat(after(jobType, job())).containsEntry(variable, value);
+
+        answer(PROVIDER, 202, state("\"status\":\"pending\""));
+        assertThat(after(jobType, job())).containsEntry(variable, value);
+
+        answer(TOKENS, 401, "{\"errorCode\":\"401\",\"errorMessage\":\"Unknown client\"}");
+        assertThat(after(jobType, job())).containsEntry(variable, value);
     }
 
     @Test
@@ -364,7 +379,7 @@ class WorkersTest extends GsmaRecording {
         answer(PROVIDER, 400, REFUSAL);
         String printed = printed(REFUSAL, ErrorDTO.class);
         Map<Step, String> texts = Map.of(Step.BILL, REFUSAL, Step.LINK, "Not enough money", Step.MANDATE, "InsufficientFunds", Step.BILLS,
-                printed, Step.QUOTE, printed);
+                printed, Step.QUOTE, "Not enough money");
         texts.forEach((step, text) -> assertThat(after(step.jobType, job())).as(step.jobType).containsEntry("errorInformation", text));
 
         Map<String, Object> job = sentTransfer();
@@ -449,15 +464,6 @@ class WorkersTest extends GsmaRecording {
         assertThat(received()).containsExactly(toProvider("/responses/" + transactionId), toProvider("/transactions/ref-1"));
     }
 
-    @Test
-    void today_aLinkThatStartsWithASlashIsAskedForWithTwo() {
-        answer(PROVIDER, 200, "{\"link\":\"/transactions/ref-1\"}");
-
-        run("transactionResponse", job());
-
-        assertThat(received()).last().isEqualTo(toProvider("//transactions/ref-1"));
-    }
-
     @ParameterizedTest
     @CsvSource({ "404, 200", "500, 200", "200, 404", "200, 500" })
     void aTransactionThatCannotBeReadIsNotAvailable(int linkStatus, int transactionStatus) {
@@ -531,7 +537,7 @@ class WorkersTest extends GsmaRecording {
     @ParameterizedTest
     @CsvSource({ "billsPayment, the transaction's, https://gsma.example/bills/payment/callback/the transaction's",
             "createAccountLink, the transaction's, https://gsma.example/links/callback/the transaction's", "createDebitMandate, , ",
-            "quote-gsma-payer, , ", "initiateTransfer, the transaction's, " })
+            "initiateTransfer, the transaction's, " })
     void today_notEveryStepSendsAnIdAndACallbackAddress(String jobType, String id, String callback) {
         run(jobType, job());
 

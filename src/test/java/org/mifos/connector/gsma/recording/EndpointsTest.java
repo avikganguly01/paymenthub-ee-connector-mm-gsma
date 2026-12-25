@@ -305,16 +305,17 @@ class EndpointsTest extends GsmaRecording {
                 .isEqualTo(Map.of("linkCreationFailed", true, "errorInformation", "Not enough money"));
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = { 404, 500 })
-    void today_aLinkWithoutItsReferenceIsAnnouncedAsFailed(int status) {
+    @Test
+    void aLinkWithoutItsReferenceIsNotAnnounced() {
         sent("createAccountLink", 202);
-        answer(PROVIDER, status, REFUSAL);
+        for (int status : new int[] { 404, 500 }) {
+            answer(PROVIDER, status, REFUSAL);
+            assertThat(send("PUT", "/links/callback/" + transactionId, state(COMPLETED)).statusCode()).isGreaterThanOrEqualTo(500);
+        }
+        noAnswer(PROVIDER, ".*");
+        assertThat(send("PUT", "/links/callback/" + transactionId, state(COMPLETED)).statusCode()).isGreaterThanOrEqualTo(500);
 
-        assertThat(callBack("/links/callback", COMPLETED)).isEqualTo(json(status, REFUSAL));
-        assertThat(messages()).containsExactly("linkResponse " + transactionId);
-        assertThat(ZEEBE.messages().getFirst().variables())
-                .isEqualTo(Map.of("linkCreationFailed", true, "errorInformation", "Error in getting link reference."));
+        assertThat(messages()).isEmpty();
     }
 
     @ParameterizedTest
@@ -346,33 +347,31 @@ class EndpointsTest extends GsmaRecording {
     // Failures
 
     @ParameterizedTest
-    @CsvSource({ "GET, /account/authcode/msisdn/1", "GET, /account/bills/msisdn/1", "GET, /account/billcompanies/msisdn/1",
-            "POST, /bills/payment", "POST, /links", "POST, /account/debitmandate/msisdn/1", "GET, /transaction/reverse/client-1" })
-    void today_withoutAnAnswerTheStatusIs200AndTheBodyAStackTrace(String method, String path) {
+    @CsvSource({ "GET, /account/bills/msisdn/1", "GET, /account/billcompanies/msisdn/1", "POST, /bills/payment", "POST, /links",
+            "POST, /account/debitmandate/msisdn/1" })
+    void today_withoutAnAnswerTheBodyIsAStackTrace(String method, String path) {
         String body = method.equals("GET") ? "" : CHANNEL_REQUEST;
         noAnswer(PROVIDER, ".*");
-        assertThat(describe(send(method, path, body))).isEqualTo("200 " + STACK_TRACE);
+        assertThat(describe(send(method, path, body))).isEqualTo("500 " + STACK_TRACE);
 
         noAnswer(TOKENS, ".*");
         assertThat(describe(send(method, path, body))).isEqualTo("500 " + STACK_TRACE);
         assertThat(messages()).isEmpty();
     }
 
-    @Test
-    void today_aReversalWithoutAnAnswerIsAlsoA200() {
+    @ParameterizedTest
+    @ValueSource(strings = { "/account/authcode/msisdn/1", REVERSAL })
+    void withoutAnAnswerACodeOrAReversalIsA500(String path) {
+        noAnswer(PROVIDER, ".*");
+        assertThat(get(path)).isEqualTo("500");
+
         offerTransaction();
         noAnswer(PROVIDER, ".*/reversals");
+        noAnswer(PROVIDER, ".*/authorisationcodes");
+        assertThat(get(path)).isEqualTo("500");
 
-        assertThat(get(REVERSAL)).isEqualTo("200 " + STACK_TRACE);
-    }
-
-    @Test
-    void today_aLinkCallbackIsAlsoA200IfTheProviderGivesNoReference() {
-        sent("createAccountLink", 202);
-        noAnswer(PROVIDER, ".*");
-
-        assertThat(callBack("/links/callback", COMPLETED)).isEqualTo("200 " + STACK_TRACE);
-        assertThat(messages()).isEmpty();
+        noAnswer(TOKENS, ".*");
+        assertThat(get(path)).isEqualTo("500");
     }
 
     @ParameterizedTest

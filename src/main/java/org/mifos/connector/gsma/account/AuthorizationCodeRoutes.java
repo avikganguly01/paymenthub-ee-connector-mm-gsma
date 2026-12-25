@@ -1,86 +1,69 @@
 package org.mifos.connector.gsma.account;
 
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ACCESS_TOKEN;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ACCOUNT_ACTION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER_TYPE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.IS_API_CALL;
-
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
+import java.util.concurrent.Callable;
 import org.apache.camel.Exchange;
-import org.apache.camel.LoggingLevel;
+import org.apache.camel.Message;
 import org.apache.camel.builder.RouteBuilder;
-import org.apache.camel.model.dataformat.JsonLibrary;
-import org.mifos.connector.common.gsma.dto.AuthorizationCodeDTO;
-import org.mifos.connector.gsma.auth.AccessTokenStore;
-import org.mifos.connector.gsma.config.GsmaProperties;
+import org.mifos.connector.common.worker.TryAgainException;
+import org.mifos.connector.gsma.provider.ProviderClient.Answer;
+import org.mifos.connector.gsma.transfer.ReversalService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientResponseException;
 
+/** The two paths that answer with the provider's status and body: a new authorization code, and a reversal. */
 @Component
 public class AuthorizationCodeRoutes extends RouteBuilder {
 
-    @Autowired
-    private ObjectMapper objectMapper;
+    private static final Logger logger = LoggerFactory.getLogger(AuthorizationCodeRoutes.class);
 
-    @Autowired
-    private AccessTokenStore accessTokenStore;
+    private final AuthorizationCodeService authorizationCodes;
+    private final ReversalService reversals;
 
-    private final String baseURL;
-
-    private final String account;
-
-    private Logger logger = LoggerFactory.getLogger(this.getClass());
-
-    public AuthorizationCodeRoutes(GsmaProperties gsmaProperties) {
-        this.baseURL = gsmaProperties.api().host();
-        this.account = gsmaProperties.api().account();
+    public AuthorizationCodeRoutes(AuthorizationCodeService authorizationCodes, ReversalService reversals) {
+        this.authorizationCodes = authorizationCodes;
+        this.reversals = reversals;
     }
 
     @Override
-    public void configure() throws Exception {
+    public void configure() {
+        from("rest:GET:/account/authcode/{identifierType}/{identifier}").process(exchange -> answer(exchange, () -> authorizationCodes
+                .create(header(exchange, "X-CorrelationID"), header(exchange, "identifierType"), header(exchange, "identifier"))));
+        from("rest:GET:/transaction/reverse/{correlation}").process(exchange -> answer(exchange,
+                () -> reversals.reverse(header(exchange, "correlation"), header(exchange, "X-CorrelationID"))));
+    }
 
-        /**
-         * BAse route for Authorization Code
-         */
-        from("direct:authorization-code-route").id("authorization-code-route")
-                .log(LoggingLevel.INFO, "Getting ${exchangeProperty." + ACCOUNT_ACTION + "} for Identifier").to("direct:get-access-token")
-                .process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokenStore.getAccessToken()))
-                .log(LoggingLevel.INFO, "Got access token, moving on to API call.").process(exchange -> {
-                    AuthorizationCodeDTO authorizationCodeDTO = new AuthorizationCodeDTO();
-                    authorizationCodeDTO.setRequestDate(ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT));
+    private static String header(Exchange exchange, String name) {
+        return exchange.getIn().getHeader(name, String.class);
+    }
 
-                    exchange.getIn().setBody(authorizationCodeDTO);
-                }).to("direct:get-authorization-code").choice().when(header("CamelHttpResponseCode").isEqualTo("201"))
-                .log(LoggingLevel.INFO, "Successful in creating authorization object: ${body}").process(exchange -> {
-                    AuthorizationCodeDTO authorizationCodeResponse = objectMapper.readValue(exchange.getIn().getBody(String.class),
-                            AuthorizationCodeDTO.class);
-                    exchange.getIn().setBody(authorizationCodeResponse.getAuthorisationCode());
-                }).otherwise().log(LoggingLevel.INFO, "Error in getting Authorization Code").endChoice();
-
-        /**
-         * POST call to GSMA
-         */
-        from("direct:get-authorization-code").id("get-authorization-code").log(LoggingLevel.INFO, "Fetching authorization code")
-                .removeHeader("*").setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .setHeader("X-Date", simple(ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT)))
-                .setHeader("Authorization", simple("Bearer ${exchangeProperty." + ACCESS_TOKEN + "}")).marshal().json(JsonLibrary.Jackson)
-                .toD(baseURL + account + "/${exchangeProperty." + IDENTIFIER_TYPE + "}/${exchangeProperty." + IDENTIFIER
-                        + "}/authorisationcodes?bridgeEndpoint=true&throwExceptionOnFailure=false");
-
-        /**
-         * API to get Authorization Code
-         */
-        from("rest:GET:/account/authcode/{identifierType}/{identifier}").log(LoggingLevel.INFO, "Getting Authorization Code")
-                .process(exchange -> {
-                    exchange.setProperty(IDENTIFIER_TYPE, exchange.getIn().getHeader("identifierType"));
-                    exchange.setProperty(IDENTIFIER, exchange.getIn().getHeader("identifier"));
-                    exchange.setProperty(IS_API_CALL, "true");
-                }).to("direct:authorization-code-route");
+    private static void answer(Exchange exchange, Callable<Answer> call) {
+        Message message = exchange.getMessage();
+        int status;
+        String contentType = "application/json";
+        String body;
+        try {
+            Answer answer = call.call();
+            status = answer.status();
+            body = answer.json();
+        } catch (Exception failure) {
+            if (failure.getCause() instanceof RestClientResponseException error) {
+                status = error.getStatusCode().value();
+                contentType = error.getResponseHeaders().getFirst(Exchange.CONTENT_TYPE);
+                body = error.getResponseBodyAsString();
+            } else {
+                // the text of another exception can quote an answer, and an ID from the address can have line breaks
+                logger.warn("{} failed: {}", exchange.getFromEndpoint(),
+                        failure instanceof TryAgainException ? failure.getMessage().replaceAll("\\v", " ")
+                                : failure.getClass().getSimpleName());
+                status = 500;
+                body = null;
+            }
+        }
+        message.removeHeaders("*");
+        message.setHeader(Exchange.HTTP_RESPONSE_CODE, status);
+        message.setHeader(Exchange.CONTENT_TYPE, contentType);
+        message.setBody(body);
     }
 }

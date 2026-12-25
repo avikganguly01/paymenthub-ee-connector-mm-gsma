@@ -1,6 +1,7 @@
 package org.mifos.connector.gsma.recording;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -10,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -17,6 +19,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mifos.connector.common.worker.WorkerHarness.Message;
 import org.mifos.connector.common.worker.WorkerHarness.Outcome;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 
 class IdsAndCallbacksTest extends GsmaRecording {
 
@@ -35,6 +39,16 @@ class IdsAndCallbacksTest extends GsmaRecording {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private void get(String path, String... correlationId) {
+        RestClient.create().get().uri(URI.create("http://localhost:" + port + path))
+                .headers(headers -> headers.addAll("X-CorrelationID", List.of(correlationId))).retrieve().toBodilessEntity();
+    }
+
+    private static List<String> idsSent() {
+        return requests(PROVIDER).stream().filter(request -> request.getMethod().value().equals("POST"))
+                .map(request -> request.getHeader("X-CorrelationID")).toList();
     }
 
     // initiateIntTransfer and initiatePayeeDeposit share the request's route, but send nothing yet
@@ -58,6 +72,52 @@ class IdsAndCallbacksTest extends GsmaRecording {
 
         assertThat(requests(PROVIDER)).extracting(request -> request.getHeader("X-CorrelationID")).containsExactly(transactionId,
                 transactionId);
+    }
+
+    /** With the transaction's, a payment by the same workflow would count as a repeat of the quote. */
+    @Test
+    void aQuoteHasItsOwnIdOnEveryTry() {
+        answer(PROVIDER, 201, "{\"quotationReference\":\"quote-1\",\"quotes\":[{\"quoteId\":\"q-1\"}]}");
+
+        run("quote-gsma-payer", job());
+        run("quote-gsma-payer", job());
+
+        assertThat(idsSent()).hasSize(2).containsOnly(idsSent().getFirst()).doesNotContain(transactionId);
+        assertThat(ZEEBE.messages()).hasSize(2).containsOnly(ZEEBE.messages().getFirst());
+    }
+
+    /** Never the payment's own: the provider would answer with the payment. */
+    @Test
+    void aReversalHasTheCallersIdOrOneMadeFromThePayments() {
+        answer(PROVIDER, "/mm/responses/.*", 200, "{\"link\":\"transactions/ref-1\"}");
+        answer(PROVIDER, "/mm/transactions/ref-1", 200, "{\"transactionReference\":\"ref-1\"}");
+        answer(PROVIDER, "/mm/transactions/ref-1/reversals", 201, "{\"transactionReference\":\"ref-2\"}");
+
+        get("/transaction/reverse/client-1", "id-1");
+        get("/transaction/reverse/client-1");
+        get("/transaction/reverse/client-1", "client-1");
+
+        assertThat(idsSent()).containsExactly("id-1", "28224c5e-8419-3032-876d-2f93befc0410", "28224c5e-8419-3032-876d-2f93befc0410");
+    }
+
+    @Test
+    void anAuthorizationCodeHasTheCallersIdOrANewOne() {
+        answer(PROVIDER, 201, "{\"authorisationCode\":\"code-1\"}");
+
+        get("/account/authcode/MSISDN/1", "id-1");
+        get("/account/authcode/MSISDN/1");
+        get("/account/authcode/MSISDN/1");
+
+        assertThat(idsSent()).hasSize(3).doesNotHaveDuplicates().startsWith("id-1").doesNotContainNull();
+    }
+
+    @Test
+    void theIdOfAReversedPaymentIsEncoded() {
+        answer(PROVIDER, 404, "{}");
+
+        assertThatThrownBy(() -> get("/transaction/reverse/client-1%3Fmore")).isInstanceOf(HttpClientErrorException.NotFound.class);
+
+        assertThat(requests(PROVIDER)).extracting(LoggedRequest::getUrl).containsExactly("/mm/responses/client-1%3Fmore");
     }
 
     @ParameterizedTest
@@ -91,7 +151,7 @@ class IdsAndCallbacksTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "billsPayment", "createAccountLink" })
+    @ValueSource(strings = { "billsPayment", "createAccountLink", "quote-gsma-payer", "transactionResponse" })
     void withoutATransactionIdNothingIsSent(String jobType) {
         run(jobType, job("transactionId", null));
 

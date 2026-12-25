@@ -10,9 +10,6 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER_T
 import static org.mifos.connector.gsma.camel.config.CamelProperties.IS_RTP_REQUEST;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.LINKS_REQUEST_BODY;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.LINK_REFERENCE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.RESPONSE_OBJECT;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.RESPONSE_OBJECT_AVAILABLE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.RESPONSE_OBJECT_TYPE;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_CORRELATION_ID;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.LINK_CREATE_FAILED;
 
@@ -31,9 +28,10 @@ import org.mifos.connector.common.gsma.dto.GsmaParty;
 import org.mifos.connector.common.gsma.dto.LinksDTO;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
-import org.mifos.connector.gsma.auth.AccessTokenStore;
 import org.mifos.connector.gsma.config.ConnectorCamelProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
+import org.mifos.connector.gsma.provider.AccessTokens;
+import org.mifos.connector.gsma.provider.ProviderClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.Assert;
@@ -45,7 +43,10 @@ public class LinksRoute extends RouteBuilder {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private AccessTokenStore accessTokenStore;
+    private AccessTokens accessTokens;
+
+    @Autowired
+    private ProviderClient provider;
 
     @Autowired
     private LinksResponseProcessor linksResponseProcessor;
@@ -69,8 +70,8 @@ public class LinksRoute extends RouteBuilder {
          * Base route to create link
          */
         from("direct:links-route").id("links-route")
-                .log(LoggingLevel.INFO, "Creating ${exchangeProperty." + ACCOUNT_ACTION + "} for Identifier").to("direct:get-access-token")
-                .process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokenStore.getAccessToken()))
+                .log(LoggingLevel.INFO, "Creating ${exchangeProperty." + ACCOUNT_ACTION + "} for Identifier")
+                .process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokens.get()))
                 .log(LoggingLevel.INFO, "Got access token, moving on to API call.").to("direct:create-link-async")
                 .log(LoggingLevel.INFO, "Transaction API response: ${body}").choice().when(header("CamelHttpResponseCode").isEqualTo("202"))
                 .log(LoggingLevel.INFO, "Link request successful").unmarshal().json(JsonLibrary.Jackson, RequestStateDTO.class).endChoice()
@@ -103,16 +104,10 @@ public class LinksRoute extends RouteBuilder {
                     Assert.isTrue(id.matches("[\\w-]+"), "Not one of our IDs");
                     exchange.setProperty(CORRELATION_ID, id);
                     exchange.setProperty(TRANSACTION_CORRELATION_ID, id);
-                    exchange.getIn().removeHeader("id");
                 }).choice().when(exchange -> exchange.getIn().getBody(RequestStateDTO.class).getStatus().equals("completed"))
-                .setProperty(LINK_CREATE_FAILED, constant(false)).setProperty(RESPONSE_OBJECT_TYPE, constant("links"))
-                .to("direct:response-route").choice().when(exchange -> exchange.getProperty(RESPONSE_OBJECT_AVAILABLE, Boolean.class))
-                .process(exchange -> {
-                    String linkref = exchange.getProperty(RESPONSE_OBJECT, LinksDTO.class).getLinkReference();
-                    exchange.setProperty(LINK_REFERENCE, linkref);
-                }).log(LoggingLevel.INFO, "Link reference is: ${exchangeProperty." + LINK_REFERENCE + "}").otherwise()
-                .setProperty(ERROR_INFORMATION, simple("Error in getting link reference.")).setProperty(LINK_CREATE_FAILED, constant(true))
-                .endChoice().otherwise()
+                .process(exchange -> exchange.setProperty(LINK_REFERENCE,
+                        provider.result(LinksDTO.class, exchange.getProperty(CORRELATION_ID, String.class)).getLinkReference()))
+                .setProperty(LINK_CREATE_FAILED, constant(false)).otherwise()
                 .process(exchange -> exchange.setProperty(ERROR_INFORMATION,
                         exchange.getIn().getBody(RequestStateDTO.class).getError().getErrorDescription()))
                 .setProperty(LINK_CREATE_FAILED, constant(true)).end().process(linksResponseProcessor);

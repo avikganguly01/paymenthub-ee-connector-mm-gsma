@@ -27,9 +27,9 @@ import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.gsma.dto.BillPaymentDTO;
 import org.mifos.connector.common.gsma.dto.ErrorDTO;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
-import org.mifos.connector.gsma.auth.AccessTokenStore;
 import org.mifos.connector.gsma.config.ConnectorCamelProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
+import org.mifos.connector.gsma.provider.AccessTokens;
 import org.mifos.connector.gsma.transfer.TransferResponseProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,7 +44,7 @@ public class BillsRoute extends RouteBuilder {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private AccessTokenStore accessTokenStore;
+    private AccessTokens accessTokens;
 
     private final String baseURL;
 
@@ -71,7 +71,7 @@ public class BillsRoute extends RouteBuilder {
          */
         from("direct:bills-route-base").id("bills-route-base")
                 .log(LoggingLevel.INFO, "Starting bills ${exchangeProperty." + BILLS_ACTION + "} for Identifier")
-                .to("direct:get-access-token").process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokenStore.getAccessToken()))
+                .process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokens.get()))
                 .log(LoggingLevel.INFO, "Got access token, moving on to API call.").choice()
                 .when(exchange -> exchange.getProperty(BILLS_ACTION, String.class).equals("companies")).to("direct:get-bills-companies")
                 .log(LoggingLevel.INFO, "Bill Companies API response: ${body}").choice()
