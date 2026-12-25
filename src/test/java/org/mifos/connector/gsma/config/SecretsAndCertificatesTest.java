@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -58,8 +58,8 @@ class SecretsAndCertificatesTest {
     @CsvSource({ "camel.host, camel, host", "gsma.auth.client-key, gsma, auth.clientKey",
             "gsma.auth.client-secret, gsma, auth.clientSecret" })
     void itDoesNotStartWithoutItsSecrets(String setting, String group, String field, CapturedOutput log) {
-        Map<String, String> settings = new LinkedHashMap<>(Map.of("camel.host", "https://gsma.example", "gsma.auth.client-key",
-                "made-up-key", "gsma.auth.client-secret", "made-up-secret"));
+        Map<String, String> settings = new HashMap<>(Map.of("camel.host", "https://gsma.example", "gsma.auth.client-key", "made-up-key",
+                "gsma.auth.client-secret", "made-up-secret"));
         settings.remove(setting);
         assertStartNames(settings, group, field);
         settings.put(setting, "");
@@ -99,6 +99,10 @@ class SecretsAndCertificatesTest {
         try {
             var gsma = gsma("https://localhost:" + server.httpsPort() + "/token", "");
             assertThat(new AccessTokens(gsma, new GsmaConnectorApplication().objectMapper()).get()).isEqualTo("token-1");
+            // the certificate names only localhost
+            var otherName = gsma("https://127.0.0.1:" + server.httpsPort() + "/token", "");
+            assertThatThrownBy(() -> new AccessTokens(otherName, new GsmaConnectorApplication().objectMapper()).get())
+                    .hasMessageContaining("SSL");
         } finally {
             System.clearProperty("javax.net.ssl.trustStore");
             System.clearProperty("javax.net.ssl.trustStorePassword");

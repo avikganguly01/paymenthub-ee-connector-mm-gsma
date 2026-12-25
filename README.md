@@ -39,7 +39,7 @@ Set these three. The connector does not start while one is missing or empty.
 | `GSMA_AUTH_CLIENT_KEY` | `gsma.auth.client-key` |
 | `GSMA_AUTH_CLIENT_SECRET` | `gsma.auth.client-secret` |
 
-The provider's certificate is checked, also with `camel.disable-ssl=true`. See "Certificates".
+The provider's certificate is always checked. See "Certificates".
 
 ## Upgrade channel first
 
@@ -98,9 +98,13 @@ connect and 30 seconds for an answer, and are not sent again or redirected.
 
 The certificate of the token endpoint and of the provider's API is always checked. If it is signed by an authority of
 your own, or by itself, add it to a copy of Java's trust store (the file `lib/security/cacerts` of the Java
-installation) with `keytool -importcert`, and start the connector with that copy:
+installation, `/opt/java/openjdk/lib/security/cacerts` in our image) with `keytool -importcert`, and start the connector
+with that copy:
 
-    JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore=/path/to/cacerts -Djavax.net.ssl.trustStorePassword=<password>
+    export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=/path/to/cacerts -Djavax.net.ssl.trustStorePassword=<password>"
+
+Java writes this line to the log when it starts, so give the copy a password of its own. The certificate must be made out
+to the host name in `gsma.auth.host` or `gsma.api.host`.
 
 Channel's certificate is not checked while `camel.disable-ssl` is `true`, the default, because channel signs its own
 inside a cluster. With `false` it is checked in the same way as the provider's.
