@@ -1,23 +1,15 @@
 package org.mifos.connector.gsma.transfer;
 
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ACCESS_TOKEN;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.CORRELATION_ID;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.GSMA_CHANNEL_REQUEST;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_ID;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_TYPE;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSACTION_FAILED;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.model.dataformat.JsonLibrary;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
-import org.mifos.connector.gsma.auth.AccessTokenStore;
-import org.mifos.connector.gsma.config.ConnectorCamelProperties;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,19 +22,6 @@ public class TransferRoutes extends RouteBuilder {
     @Autowired
     private TransferResponseProcessor transferResponseProcessor;
 
-    @Autowired
-    private TransformRequestData transformRequestData;
-
-    @Autowired
-    private ObjectMapper objectMapper;
-
-    @Autowired
-    private AccessTokenStore accessTokenStore;
-
-    private final String baseURL;
-
-    private final String hostURL;
-
     private final String channelURL;
 
     @Autowired
@@ -50,10 +29,8 @@ public class TransferRoutes extends RouteBuilder {
 
     private Logger logger = LoggerFactory.getLogger(this.getClass());
 
-    public TransferRoutes(GsmaProperties gsmaProperties, ConnectorCamelProperties camelProperties) {
-        this.baseURL = gsmaProperties.api().host();
+    public TransferRoutes(GsmaProperties gsmaProperties) {
         this.channelURL = gsmaProperties.api().channel();
-        this.hostURL = camelProperties.host();
     }
 
     @Override
@@ -79,29 +56,6 @@ public class TransferRoutes extends RouteBuilder {
                 }).otherwise().log(LoggingLevel.ERROR, "Transaction request unsuccessful").process(exchange -> {
                     exchange.setProperty(TRANSACTION_ID, exchange.getProperty(CORRELATION_ID));
                 }).setProperty(TRANSACTION_FAILED, constant(true)).process(transferResponseProcessor);
-
-        /**
-         * Calls GSMA API to commit transaction
-         */
-        from("direct:commit-transaction").removeHeader("*").setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .setHeader("X-Date", simple(ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT)))
-                .setHeader("Authorization", simple("Bearer ${exchangeProperty." + ACCESS_TOKEN + "}"))
-                .setHeader("X-Callback-URL", simple(hostURL + "/transfer/callback"))
-                .setHeader("X-CorrelationID", simple("${exchangeProperty." + CORRELATION_ID + "}"))
-                .setHeader("Content-Type", constant("application/json")).setBody(exchange -> exchange.getProperty(GSMA_CHANNEL_REQUEST))
-                .log(LoggingLevel.INFO, "Transaction Request Body: ${body}").toD(baseURL + "/transactions/type" + "/${exchangeProperty."
-                        + TRANSACTION_TYPE + "}" + "?bridgeEndpoint=true&throwExceptionOnFailure=false");
-
-        /**
-         * Callback for transaction
-         */
-        from("rest:PUT:/transfer/callback").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
-                .json(JsonLibrary.Jackson, RequestStateDTO.class).process(exchange -> {
-                    String serverUUID = exchange.getIn().getBody(RequestStateDTO.class).getServerCorrelationId();
-                    exchange.setProperty(TRANSACTION_ID, correlationIDStore.getClientCorrelation(serverUUID));
-                }).choice().when(exchange -> exchange.getIn().getBody(RequestStateDTO.class).getStatus().equals("completed"))
-                .setProperty(TRANSACTION_FAILED, constant(false)).otherwise().setProperty(TRANSACTION_FAILED, constant(true)).end()
-                .process(transferResponseProcessor);
 
         from("direct:send-request-to-payee-route").removeHeader("*").setHeader(Exchange.HTTP_METHOD, constant("POST"))
                 .setHeader("Content-Type", constant("application/json")).process(exchange -> {

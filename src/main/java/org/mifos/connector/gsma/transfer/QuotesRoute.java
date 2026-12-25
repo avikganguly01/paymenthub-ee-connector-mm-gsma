@@ -37,9 +37,6 @@ public class QuotesRoute extends RouteBuilder {
     @Autowired
     private AccessTokenStore accessTokenStore;
 
-    @Autowired
-    private DataTransformer dataTransformer;
-
     private final String baseURL;
 
     private final String hostURL;

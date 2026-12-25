@@ -91,13 +91,6 @@ class EndpointsTest extends GsmaRecording {
         assertThat(get("/")).isEqualTo("200 null\nGET Good");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "status", "name", "balance", "statements", "transactions" })
-    void today_theseAccountPathsAnswerWithoutAskingTheProvider(String path) {
-        assertThat(get("/account/" + path + ACCOUNT)).isEqualTo("204");
-        assertThat(received()).isEmpty();
-    }
-
     @Test
     void anAuthorizationCodeIsCreated() {
         answer(PROVIDER, 201, "{\"authorisationCode\":\"code-1\",\"codeState\":\"active\"}");
@@ -357,14 +350,6 @@ class EndpointsTest extends GsmaRecording {
 
         assertThat(callBack(path, "\"status\":\"" + state + "\"")).isEqualTo("500 " + STACK_TRACE);
         assertThat(messages()).isEmpty();
-    }
-
-    @Test
-    void today_aTransferCallbackIsAnnounced() {
-        sent("billsPayment", 200);
-
-        assertThat(callBack("/transfer/callback", COMPLETED)).isEqualTo("200");
-        assertThat(messages()).containsExactly("transfer-message " + transactionId, "transferResponse " + transactionId);
     }
 
     // Failures

@@ -8,10 +8,6 @@ camel:
     jackson:
       auto-discover-object-mapper: true
 
-bpmn:
-  flows:
-    some-flow: "SomeFlow-DFSPID"
-
 zeebe:
   client:
     max-execution-threads: 100
@@ -30,9 +26,6 @@ gsma:
     host: https://sandbox.mobilemoneyapi.io/oauth/simulator/v1.1/mm
     account: /accounts
     channel: https://paymenthub-ee-connector-channel:8443
-
-dfspids: "DFSPID"
-
 
 management:
   endpoint:

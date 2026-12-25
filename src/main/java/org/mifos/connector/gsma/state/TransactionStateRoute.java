@@ -1,6 +1,5 @@
 package org.mifos.connector.gsma.state;
 
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ACCESS_TOKEN;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.CORRELATION_ID;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
 import static org.mifos.connector.gsma.camel.config.CamelProperties.RECEIVING_TENANT;
@@ -9,9 +8,6 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.STATUS_AVAIL
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_STATUS;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSACTION_FAILED;
 
-import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.stream.Stream;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
@@ -19,7 +15,6 @@ import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.model.dataformat.JsonLibrary;
 import org.mifos.connector.common.gsma.dto.ErrorDTO;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
-import org.mifos.connector.gsma.auth.AccessTokenStore;
 import org.mifos.connector.gsma.config.GsmaProperties;
 import org.mifos.connector.gsma.transfer.CorrelationIDStore;
 import org.mifos.connector.gsma.transfer.TransferResponseProcessor;
@@ -32,22 +27,16 @@ import org.springframework.stereotype.Component;
 public class TransactionStateRoute extends RouteBuilder {
 
     @Autowired
-    private AccessTokenStore accessTokenStore;
-
-    @Autowired
     private CorrelationIDStore correlationIDStore;
 
     @Autowired
     private TransferResponseProcessor transferResponseProcessor;
-
-    private final String baseURL;
 
     private final String channelURL;
 
     private Logger logger = LoggerFactory.getLogger(this.getClass());
 
     public TransactionStateRoute(GsmaProperties gsmaProperties) {
-        this.baseURL = gsmaProperties.api().host();
         this.channelURL = gsmaProperties.api().channel();
     }
 
@@ -91,11 +80,6 @@ public class TransactionStateRoute extends RouteBuilder {
         /**
          * Route to call Transaction State API
          */
-        from("direct:get-transaction-state").id("get-transaction-state").removeHeader("*").setHeader(Exchange.HTTP_METHOD, constant("GET"))
-                .setHeader("X-Date", simple(ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT)))
-                .setHeader("Authorization", simple("Bearer ${exchangeProperty." + ACCESS_TOKEN + "}")).toD(baseURL + "/requeststates"
-                        + "/${exchangeProperty." + SERVER_CORRELATION + "}" + "?bridgeEndpoint=true&throwExceptionOnFailure=false");
-
         from("direct:get-transaction-state-channel").id("get-transaction-state-channel").removeHeader("*")
                 .setHeader(Exchange.HTTP_METHOD, constant("GET"))
                 .setHeader("Platform-TenantId", simple("${exchangeProperty." + RECEIVING_TENANT + "}"))

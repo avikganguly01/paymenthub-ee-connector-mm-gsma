@@ -104,17 +104,6 @@ public class LinksRoute extends RouteBuilder {
                         + "}/links?bridgeEndpoint=true&throwExceptionOnFailure=false");
 
         /**
-         * Sync call to Links API
-         */
-        from("direct:create-link").id("create-link").removeHeader("*").setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .setHeader("X-Date", simple(ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT)))
-                .setHeader("Authorization", simple("Bearer ${exchangeProperty." + ACCESS_TOKEN + "}"))
-                .setHeader("Content-Type", constant("application/json")).setBody(exchange -> exchange.getProperty(LINKS_REQUEST_BODY))
-                .marshal().json(JsonLibrary.Jackson).log(LoggingLevel.INFO, "Links Request Body: ${body}")
-                .toD(baseURL + account + "/${exchangeProperty." + IDENTIFIER_TYPE + "}/${exchangeProperty." + IDENTIFIER
-                        + "}/links?bridgeEndpoint=true&throwExceptionOnFailure=false");
-
-        /**
          * Links API callback
          */
         from("rest:PUT:/links/callback").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
