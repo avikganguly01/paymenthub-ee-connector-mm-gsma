@@ -84,7 +84,7 @@ class WorkersTest extends GsmaRecording {
         assertThat(messages()).containsExactly("transferResponse " + transactionId);
     }
 
-    // starts anew afterwards, or a callback with an unknown ID would find this transaction
+    // starts anew afterwards, or what the connector remembered here would stay for the other tests
     @Test
     @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     void today_aTransferThatGetsNoIdCountsAsSent() {
