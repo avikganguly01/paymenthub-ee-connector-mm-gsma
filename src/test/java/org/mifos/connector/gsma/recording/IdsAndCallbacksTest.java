@@ -104,6 +104,54 @@ class IdsAndCallbacksTest extends GsmaRecording {
         assertThat(idsSent()).hasSize(3).doesNotHaveDuplicates().startsWith("id-1").doesNotContainNull();
     }
 
+    private HttpResponse<String> post(String path, String body, String... headers) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+        if (headers.length > 0) {
+            request.headers(headers);
+        }
+        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build().send(request.build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "/bills/payment, 202", "/links, 202", "/account/debitmandate/msisdn/1, 202", "/bills/payment, 500", "/links, 500",
+            "/account/debitmandate/msisdn/1, 500" })
+    void theCallerIsToldTheIdForARepeat(String path, int status) throws Exception {
+        answer(PROVIDER, status, state(PENDING));
+
+        HttpResponse<String> given = post(path, CHANNEL_REQUEST, "X-CorrelationID", "id-1");
+        HttpResponse<String> made = post(path, CHANNEL_REQUEST);
+        post(path, CHANNEL_REQUEST);
+
+        assertThat(given.statusCode()).isEqualTo(status);
+        assertThat(given.headers().allValues("X-CorrelationID")).containsExactly("id-1");
+        assertThat(idsSent()).hasSize(3).doesNotHaveDuplicates().startsWith("id-1",
+                made.headers().firstValue("X-CorrelationID").orElseThrow());
+    }
+
+    @Test
+    void aRequestWithoutAnAmountIsNotSent(CapturedOutput log) throws Exception {
+        for (String path : List.of("/bills/payment", "/account/debitmandate/msisdn/1")) {
+            HttpResponse<String> response = post(path, CHANNEL_REQUEST.replace("100.10", ""));
+
+            assertThat(response.statusCode()).isEqualTo(500);
+            assertThat(response.body()).isEmpty();
+        }
+        assertThat(received()).isEmpty();
+        assertThat(log.getOut()).contains(" failed: The request has no amount").doesNotContain("27710101999");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{\"payer\":Jane", "{\"payer\":{\"partyIdInfo\":{\"partyIdType\":\"Jane\"}}}" })
+    void anUnreadableRequestIsNotRepeated(String body, CapturedOutput log) throws Exception {
+        for (String path : List.of("/bills/payment", "/links", "/account/debitmandate/msisdn/1")) {
+            assertThat(post(path, body).body()).doesNotContain("Jane");
+        }
+        assertThat(received()).isEmpty();
+        assertThat(log.getAll()).doesNotContain("Jane");
+    }
+
     @Test
     void anIdOfAnotherRequestGivesNoCode() {
         answer(PROVIDER, 201, "{\"transactionReference\":\"ref-1\"}");

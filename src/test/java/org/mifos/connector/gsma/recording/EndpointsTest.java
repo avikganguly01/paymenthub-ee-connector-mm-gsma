@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.common.worker.WorkerHarness.Message;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -134,10 +133,10 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @Test
-    void today_aBillPaymentAnsweredWith200HasAnEmptyBody() {
+    void aBillPaymentAnsweredWith200IsPassedOnToo() {
         answer(PROVIDER, 200, state("\"status\":\"pending\""));
 
-        assertThat(post("/bills/payment", CHANNEL_REQUEST)).isEqualTo("200");
+        assertThat(post("/bills/payment", CHANNEL_REQUEST)).isEqualTo(json(200, state("\"status\":\"pending\"")));
     }
 
     @ParameterizedTest
@@ -150,13 +149,14 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = { 202, 400 })
-    void today_aBillPaymentThatNoWorkflowStartedIsAnnouncedAsFailed(int status) {
-        answer(PROVIDER, status, REFUSAL);
+    @ValueSource(ints = { 201, 202, 400 })
+    void aBillPaymentThatNoWorkflowStartedIsNotAnnounced(int status) {
+        answer(PROVIDER, status, status == 201 ? "{\"transactionStatus\":\"completed\"}" : REFUSAL);
+        answer(PROVIDER, "/mm/responses/.*", 404, "{}");
 
         post("/bills/payment", CHANNEL_REQUEST);
 
-        assertThat(messages()).containsExactly("transferResponse " + requests(PROVIDER).getFirst().getHeader("X-CorrelationID"));
+        assertThat(messages()).isEmpty();
     }
 
     @Test
@@ -171,10 +171,11 @@ class EndpointsTest extends GsmaRecording {
 
     @ParameterizedTest
     @ValueSource(ints = { 200, 201, 400, 500 })
-    void today_anyOtherAnswerToALinkEndsInAStackTrace(int status) {
-        answer(PROVIDER, status, REFUSAL);
+    void anyOtherAnswerToALinkIsPassedOnWithoutItsBody(int status) {
+        answer(PROVIDER, status, status < 300 ? "{\"linkReference\":\"link-1\"}" : REFUSAL);
+        answer(PROVIDER, "/mm/responses/.*", 404, "{}");
 
-        assertThat(post("/links", CHANNEL_REQUEST)).isEqualTo(status + " " + STACK_TRACE);
+        assertThat(post("/links", CHANNEL_REQUEST)).isEqualTo("" + status);
         assertThat(messages()).isEmpty();
     }
 
@@ -189,12 +190,31 @@ class EndpointsTest extends GsmaRecording {
         assertThat(requests(PROVIDER).getFirst().getHeader("X-CorrelationID")).isEqualTo("id-1");
     }
 
+    /** The provider's answer to the question for the result is not the answer to the caller's request. */
     @ParameterizedTest
-    @ValueSource(ints = { 200, 202 })
-    void today_aMandateAnsweredOtherwiseHasNoReference(int status) {
-        answer(PROVIDER, status, "{\"mandateReference\":\"mandate-1\"}");
+    @ValueSource(ints = { 400, 404, 500 })
+    void aMandateThatIsStillBeingMadeHasNoReference(int lookupStatus) {
+        answer(PROVIDER, 202, state("\"status\":\"pending\""));
+        answer(PROVIDER, "/mm/responses/.*", lookupStatus, REFUSAL);
 
-        assertThat(post(MANDATE, CHANNEL_REQUEST)).isEqualTo("" + status);
+        assertThat(post(MANDATE, CHANNEL_REQUEST)).isEqualTo("202");
+    }
+
+    @Test
+    void aMandateMadeLaterIsAnsweredWithItsReference() {
+        answer(PROVIDER, 202, state("\"status\":\"pending\""));
+        answer(PROVIDER, "/mm/responses/id-1", 200, "{\"link\":\"debitmandates/mandate-1\"}");
+        answer(PROVIDER, "/mm/debitmandates/mandate-1", 200, "{\"mandateReference\":\"mandate-1\"}");
+
+        assertThat(describe(send("POST", MANDATE, CHANNEL_REQUEST, "X-CorrelationID", "id-1")))
+                .isEqualTo("201 application/json\nmandate-1");
+    }
+
+    @Test
+    void aMadeMandateWithoutItsReferenceIsA500() {
+        answer(PROVIDER, 201, "{\"mandateStatus\":\"active\"}");
+
+        assertThat(post(MANDATE, CHANNEL_REQUEST)).isEqualTo("500");
     }
 
     private static void offerTransaction() {
@@ -275,13 +295,12 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @Test
-    void today_aFailedBillIsAnnouncedWithTheWholeCallback() {
+    void aFailedBillIsAnnouncedWithItsReason() {
         sent("billsPayment", 200);
 
         callBack("/bills/payment/callback", FAILED);
 
-        assertThat(ZEEBE.messages().getFirst().variables()).containsEntry("errorInformation",
-                printed(state(FAILED), RequestStateDTO.class));
+        assertThat(ZEEBE.messages().getFirst().variables()).containsEntry("errorInformation", "Not enough money");
     }
 
     @Test
@@ -340,13 +359,16 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @CsvSource({ "billsPayment, 200, /bills/payment/callback, pending", "billsPayment, 200, /bills/payment/callback, failed",
-            "createAccountLink, 202, /links/callback, pending", "createAccountLink, 202, /links/callback, failed" })
-    void today_aCallbackWithoutAReasonIsNotAnnounced(String jobType, int status, String path, String state) {
-        sent(jobType, status);
-
-        assertThat(callBack(path, "\"status\":\"" + state + "\"")).isEqualTo("500 " + STACK_TRACE);
+    @CsvSource({ "/bills/payment/callback, transferResponse", "/links/callback, linkResponse" })
+    void onlyAFailureOrAResultIsAnnounced(String path, String message) {
+        assertThat(callBack(path, "\"status\":\"pending\",\"error\":" + REFUSAL)).isEqualTo("200");
+        assertThat(callBack(path, "\"status\":\"unknown\"")).isEqualTo("500");
+        assertThat(callBack(path, "\"error\":" + REFUSAL)).isEqualTo("500");
         assertThat(messages()).isEmpty();
+
+        assertThat(callBack(path, "\"status\":\"failed\"")).isEqualTo("200");
+        assertThat(messages()).containsExactly(message + " " + transactionId);
+        assertThat(ZEEBE.messages().getFirst().variables()).containsEntry("errorInformation", "No reason given");
     }
 
     // Failures
@@ -354,13 +376,13 @@ class EndpointsTest extends GsmaRecording {
     @ParameterizedTest
     @CsvSource({ "GET, /account/bills/msisdn/1", "GET, /account/billcompanies/msisdn/1", "POST, /bills/payment", "POST, /links",
             "POST, /account/debitmandate/msisdn/1" })
-    void today_withoutAnAnswerTheBodyIsAStackTrace(String method, String path) {
+    void withoutAnAnswerTheBodyIsEmpty(String method, String path) {
         String body = method.equals("GET") ? "" : CHANNEL_REQUEST;
         noAnswer(PROVIDER, ".*");
-        assertThat(describe(send(method, path, body))).isEqualTo("500 " + STACK_TRACE);
+        assertThat(describe(send(method, path, body))).isEqualTo("500");
 
         noAnswer(TOKENS, ".*");
-        assertThat(describe(send(method, path, body))).isEqualTo("500 " + STACK_TRACE);
+        assertThat(describe(send(method, path, body))).isEqualTo("500");
         assertThat(messages()).isEmpty();
     }
 
@@ -391,12 +413,12 @@ class EndpointsTest extends GsmaRecording {
 
     @ParameterizedTest
     @CsvSource({ "/bills/payment, https://gsma.example/bills/payment/callback", "/links, https://gsma.example/links/callback" })
-    void today_aBillPaymentAndALinkIgnoreTheCallersId(String path, String callback) {
-        send("POST", path, CHANNEL_REQUEST, "X-CorrelationID", "id-1");
+    void aBillPaymentAndALinkHaveTheCallersId(String path, String callback) {
+        send("POST", path, CHANNEL_REQUEST, "X-CorrelationID", "id/1");
 
         LoggedRequest sent = requests(PROVIDER).getFirst();
-        assertThat(sent.getHeader("X-CorrelationID")).matches("[0-9a-f-]{36}");
-        assertThat(sent.getHeader("X-Callback-URL")).isEqualTo(callback + "/" + sent.getHeader("X-CorrelationID"));
+        assertThat(sent.getHeader("X-CorrelationID")).isEqualTo("id/1");
+        assertThat(sent.getHeader("X-Callback-URL")).isEqualTo(callback + "/id%2F1");
     }
 
     @Test

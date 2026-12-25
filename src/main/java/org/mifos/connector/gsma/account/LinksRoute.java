@@ -1,150 +1,30 @@
 package org.mifos.connector.gsma.account;
 
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ACCESS_TOKEN;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ACCOUNT_ACTION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.CHANNEL_REQUEST;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.CORRELATION_ID;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.ERROR_INFORMATION;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.IDENTIFIER_TYPE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.IS_RTP_REQUEST;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.LINKS_REQUEST_BODY;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.LINK_REFERENCE;
-import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_CORRELATION_ID;
-import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.LINK_CREATE_FAILED;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.UUID;
-import org.apache.camel.Exchange;
-import org.apache.camel.LoggingLevel;
 import org.apache.camel.builder.RouteBuilder;
-import org.apache.camel.model.dataformat.JsonLibrary;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
-import org.mifos.connector.common.gsma.dto.ErrorDTO;
-import org.mifos.connector.common.gsma.dto.GsmaParty;
-import org.mifos.connector.common.gsma.dto.LinksDTO;
-import org.mifos.connector.common.gsma.dto.RequestStateDTO;
-import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
-import org.mifos.connector.gsma.config.ConnectorCamelProperties;
-import org.mifos.connector.gsma.config.GsmaProperties;
-import org.mifos.connector.gsma.provider.AccessTokens;
-import org.mifos.connector.gsma.provider.ProviderClient;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.util.Assert;
 
 @Component
 public class LinksRoute extends RouteBuilder {
 
-    @Autowired
-    private ObjectMapper objectMapper;
+    private final LinkService links;
+    private final ObjectMapper objectMapper;
 
-    @Autowired
-    private AccessTokens accessTokens;
-
-    @Autowired
-    private ProviderClient provider;
-
-    @Autowired
-    private LinksResponseProcessor linksResponseProcessor;
-
-    private final String baseURL;
-
-    private final String hostURL;
-
-    private final String account;
-
-    public LinksRoute(GsmaProperties gsmaProperties, ConnectorCamelProperties camelProperties) {
-        this.baseURL = gsmaProperties.api().host();
-        this.account = gsmaProperties.api().account();
-        this.hostURL = camelProperties.host();
+    public LinksRoute(LinkService links, ObjectMapper objectMapper) {
+        this.links = links;
+        this.objectMapper = objectMapper;
     }
 
     @Override
-    public void configure() throws Exception {
-
-        /**
-         * Base route to create link
-         */
-        from("direct:links-route").id("links-route")
-                .log(LoggingLevel.INFO, "Creating ${exchangeProperty." + ACCOUNT_ACTION + "} for Identifier")
-                .process(exchange -> exchange.setProperty(ACCESS_TOKEN, accessTokens.get()))
-                .log(LoggingLevel.INFO, "Got access token, moving on to API call.").to("direct:create-link-async")
-                .log(LoggingLevel.INFO, "Transaction API response: ${body}").choice().when(header("CamelHttpResponseCode").isEqualTo("202"))
-                .log(LoggingLevel.INFO, "Link request successful").unmarshal().json(JsonLibrary.Jackson, RequestStateDTO.class).endChoice()
-                .otherwise().log(LoggingLevel.ERROR, "Link request unsuccessful").unmarshal().json(JsonLibrary.Jackson, ErrorDTO.class)
-                .process(exchange -> {
-                    exchange.setProperty(LINK_CREATE_FAILED, true);
-                    exchange.setProperty(ERROR_INFORMATION, exchange.getIn().getBody(ErrorDTO.class).getErrorDescription());
-                }).process(linksResponseProcessor).endChoice();
-
-        /**
-         * Async call to Links API
-         */
-        from("direct:create-link-async").id("create-link-async").removeHeader("*").setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .setHeader("X-Date", simple(ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT)))
-                .setHeader("Authorization", simple("Bearer ${exchangeProperty." + ACCESS_TOKEN + "}"))
-                .setHeader("X-Callback-URL", simple(hostURL + "/links/callback/${exchangeProperty." + CORRELATION_ID + "}"))
-                .setHeader("X-CorrelationID", simple("${exchangeProperty." + CORRELATION_ID + "}"))
-                .setHeader("Content-Type", constant("application/json")).setBody(exchange -> exchange.getProperty(LINKS_REQUEST_BODY))
-                .marshal().json(JsonLibrary.Jackson).log(LoggingLevel.INFO, "Links Request Body: ${body}")
-                .toD(baseURL + account + "/${exchangeProperty." + IDENTIFIER_TYPE + "}/${exchangeProperty." + IDENTIFIER
-                        + "}/links?bridgeEndpoint=true&throwExceptionOnFailure=false");
-
-        /**
-         * Links API callback
-         */
-        from("rest:PUT:/links/callback/{id}").log(LoggingLevel.INFO, "Callback body ${body}").unmarshal()
-                .json(JsonLibrary.Jackson, RequestStateDTO.class).process(exchange -> {
-                    String id = exchange.getIn().getHeader("id", String.class);
-                    // our IDs have only these
-                    Assert.isTrue(id.matches("[\\w-]+"), "Not one of our IDs");
-                    exchange.setProperty(CORRELATION_ID, id);
-                    exchange.setProperty(TRANSACTION_CORRELATION_ID, id);
-                }).choice().when(exchange -> exchange.getIn().getBody(RequestStateDTO.class).getStatus().equals("completed"))
-                .process(exchange -> {
-                    String reference = provider.result(LinksDTO.class, exchange.getProperty(CORRELATION_ID, String.class))
-                            .getLinkReference();
-                    Assert.hasText(reference, "The provider's link has no reference");
-                    exchange.setProperty(LINK_REFERENCE, reference);
-                }).setProperty(LINK_CREATE_FAILED, constant(false)).otherwise()
-                .process(exchange -> exchange.setProperty(ERROR_INFORMATION,
-                        exchange.getIn().getBody(RequestStateDTO.class).getError().getErrorDescription()))
-                .setProperty(LINK_CREATE_FAILED, constant(true)).end().process(linksResponseProcessor);
-
-        /**
-         * API to start base route
-         */
-        from("rest:POST:/links").log(LoggingLevel.INFO, "Got Links POST request").process(exchange -> {
-            exchange.setProperty(CHANNEL_REQUEST, exchange.getIn().getBody());
-            exchange.setProperty(CORRELATION_ID, UUID.randomUUID());
-            exchange.setProperty(IS_RTP_REQUEST, false);
-
-            TransactionChannelRequestDTO channelRequest = objectMapper.readValue(exchange.getProperty(CHANNEL_REQUEST, String.class),
+    public void configure() {
+        from("rest:POST:/links").process(exchange -> {
+            TransactionChannelRequestDTO request = PaymentRequest.read(objectMapper, exchange.getIn().getBody(String.class),
                     TransactionChannelRequestDTO.class);
-            GsmaParty party = new GsmaParty();
-            LinksDTO linksDTO = new LinksDTO();
-
-            PartyIdInfo sourceParty = exchange.getProperty(IS_RTP_REQUEST, Boolean.class) ? channelRequest.getPayer().getPartyIdInfo()
-                    : channelRequest.getPayee().getPartyIdInfo();
-            PartyIdInfo destinationParty = exchange.getProperty(IS_RTP_REQUEST, Boolean.class) ? channelRequest.getPayee().getPartyIdInfo()
-                    : channelRequest.getPayer().getPartyIdInfo();
-
-            party.setKey(sourceParty.getPartyIdType().toString().toLowerCase());
-            party.setValue(sourceParty.getPartyIdentifier());
-
-            GsmaParty[] sourceAccounts = new GsmaParty[] { party };
-            linksDTO.setStatus("active");
-            linksDTO.setMode("both");
-            linksDTO.setSourceAccountIdentifiers(sourceAccounts);
-
-            exchange.setProperty(LINKS_REQUEST_BODY, linksDTO);
-            exchange.setProperty(IDENTIFIER_TYPE, destinationParty.getPartyIdType().toString().toLowerCase());
-            exchange.setProperty(IDENTIFIER, destinationParty.getPartyIdentifier());
-        }).to("direct:links-route");
-
+            RestAnswers.answerWithId(exchange, correlationId -> links.create(correlationId, request, false));
+            // the caller gets only the status
+            exchange.getMessage().setBody(null);
+        });
+        from("rest:PUT:/links/callback/{id}").process(exchange -> RestAnswers.answerCallback(exchange, objectMapper, links::created));
     }
 }

@@ -16,8 +16,6 @@ import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_
 import static org.mifos.connector.gsma.camel.config.CamelProperties.TRANSACTION_STATUS;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSACTION_FAILED;
 import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSFER_RETRY_COUNT;
-import static org.mifos.connector.gsma.zeebe.ZeebeExpressionVariables.TRANSFER_STATE;
-import static org.mifos.connector.gsma.zeebe.ZeebeMessages.TRANSFER_MESSAGE;
 import static org.mifos.connector.gsma.zeebe.ZeebeMessages.TRANSFER_RESPONSE;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -25,8 +23,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
-import org.mifos.connector.common.gsma.dto.ErrorDTO;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
 import org.mifos.connector.common.gsma.dto.InternationalTransferInformation;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
@@ -98,8 +94,7 @@ public class TransferService {
 
     /** Channel refused a deposit. */
     public Map<String, Object> failed(Map<String, Object> variables) {
-        workflowMessages.publish(TRANSFER_RESPONSE, JobVariables.requiredAsText(variables, TRANSACTION_ID),
-                Map.of(TRANSACTION_FAILED, true, ERROR_INFORMATION, variables.get(ERROR_INFORMATION)));
+        workflowMessages.notPaid(JobVariables.requiredAsText(variables, TRANSACTION_ID), variables.get(ERROR_INFORMATION));
         return Map.of(TRANSFER_RETRY_COUNT, -1);
     }
 
@@ -122,19 +117,10 @@ public class TransferService {
 
     private void announce(String transactionId, RequestStateDTO state) {
         if (state.getStatus().equals("failed")) {
-            workflowMessages.publish(TRANSFER_RESPONSE, transactionId,
-                    Map.of(TRANSACTION_FAILED, true, ERROR_INFORMATION, reason(state.getError())));
+            workflowMessages.notPaid(transactionId, WorkflowMessages.reason(state.getError()));
         } else if (state.getStatus().equals("completed")) {
-            Map<String, Object> paid = Map.of(TRANSFER_STATE, "COMMITTED", TRANSACTION_FAILED, false);
-            workflowMessages.publish(TRANSFER_MESSAGE, transactionId, paid);
-            workflowMessages.publish(TRANSFER_RESPONSE, transactionId, paid);
+            workflowMessages.paid(transactionId);
         }
-    }
-
-    private static String reason(ErrorDTO error) {
-        return Optional.ofNullable(error)
-                .flatMap(given -> Stream.of(given.getErrorDescription(), given.getErrorCode()).filter(StringUtils::hasText).findFirst())
-                .orElse("No reason given");
     }
 
     private Map<String, Object> sendToPayeesTenant(Map<String, Object> variables, String request) {

@@ -11,7 +11,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mifos.connector.common.gsma.dto.ErrorDTO;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
 import org.mifos.connector.common.worker.WorkerHarness.Outcome;
 import org.mifos.connector.common.worker.WorkerHarness.Started;
@@ -38,12 +37,6 @@ class WorkersTest extends GsmaRecording {
         assertThat(outcome.message()).contains("Zeebe variable '" + variable + "' is missing");
         assertThat(received()).isEmpty();
         assertThat(messages()).isEmpty();
-    }
-
-    @Test
-    void today_withoutIsRtpRequestTheJobStops() {
-        stopsAndTellsNobody("createAccountLink", job("isRtpRequest", null));
-        assertThat(received()).isEmpty();
     }
 
     @ParameterizedTest
@@ -170,7 +163,7 @@ class WorkersTest extends GsmaRecording {
     }
 
     /**
-     * {@link #today_theErrorTextDiffersFromStepToStep} has the texts. Core's StepHandler will set both variables in any
+     * {@link #theErrorTextIsTheProvidersDescription} has the texts. Core's StepHandler will set both variables in any
      * step.
      */
     private static Map<String, Object> withoutErrorText(Map<String, Object> variables) {
@@ -181,6 +174,7 @@ class WorkersTest extends GsmaRecording {
     /** @return the reason that the workflow is given */
     private Object isReportedAsFailed(Step step, int status, String body) {
         answer(PROVIDER, status, body);
+        answer(PROVIDER, "/mm/responses/.*", 404, "{}");
 
         Map<String, Object> variables = after(step.jobType, job());
         Object reason = variables.get("errorInformation");
@@ -209,44 +203,6 @@ class WorkersTest extends GsmaRecording {
         isReportedAsFailed(step, status, SERVER_ERROR);
     }
 
-    @ParameterizedTest
-    @EnumSource(names = { "BILL", "LINK", "MANDATE" })
-    void today_aServerErrorCountsAsARefusal(Step step) {
-        isReportedAsFailed(step, 500, SERVER_ERROR);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = { 201, 202 })
-    void today_anAcceptedBillPaymentCountsAsFailed(int status) {
-        isReportedAsFailed(Step.BILL, status, state("\"status\":\"pending\""));
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "LINK, 200", "LINK, 201", "MANDATE, 200", "MANDATE, 202" })
-    void today_onlyOneStatusCountsAsDone(Step step, int status) {
-        isReportedAsFailed(step, status, state("\"linkReference\":\"link-1\",\"mandateReference\":\"mandate-1\""));
-    }
-
-    @ParameterizedTest
-    @EnumSource(names = { "BILL", "LINK" })
-    void today_withoutAnAnswerTheWorkflowIsNotTold(Step step) {
-        noAnswer(PROVIDER, ".*");
-        assertThat(after(step.jobType, job())).isEqualTo(counted(step));
-
-        answer(TOKENS, 401, "{\"errorCode\":\"401\",\"errorMessage\":\"Unknown client\"}");
-        assertThat(after(step.jobType, job())).isEqualTo(counted(step));
-
-        assertThat(messages()).isEmpty();
-    }
-
-    @Test
-    void today_anErrorThatIsNotJsonIsNotReported() {
-        answer(PROVIDER, 503, "<html>Unavailable</html>");
-
-        assertThat(after("createAccountLink", job())).isEqualTo(counted(Step.LINK));
-        stopsAndTellsNobody("validateBill", job());
-    }
-
     @Test
     void aMandateWithoutAClearAnswerStopsTheJob() {
         noAnswer(PROVIDER, ".*");
@@ -257,15 +213,6 @@ class WorkersTest extends GsmaRecording {
 
         answer(TOKENS, 401, "{\"errorCode\":\"401\",\"errorMessage\":\"Unknown client\"}");
         stopsAndTellsNobody("createDebitMandate", job());
-    }
-
-    @Test
-    void today_withoutAnAnswerTheJobStops() {
-        noAnswer(PROVIDER, ".*");
-        stopsAndTellsNobody("validateBill", job());
-
-        answer(TOKENS, 401, "{\"errorCode\":\"401\",\"errorMessage\":\"Unknown client\"}");
-        stopsAndTellsNobody("validateBill", job());
     }
 
     @ParameterizedTest
@@ -293,21 +240,20 @@ class WorkersTest extends GsmaRecording {
         assertThat(messages()).isEmpty();
     }
 
-    @Test
-    void today_theErrorTextDiffersFromStepToStep() {
+    @ParameterizedTest
+    @EnumSource
+    void theErrorTextIsTheProvidersDescription(Step step) {
         answer(PROVIDER, 400, REFUSAL);
         answer(PROVIDER, "/mm/responses/.*", 404, "{}");
-        String printed = printed(REFUSAL, ErrorDTO.class);
-        Map<Step, String> texts = Map.of(Step.BILL, REFUSAL, Step.LINK, "Not enough money", Step.MANDATE, "InsufficientFunds", Step.BILLS,
-                printed, Step.QUOTE, "Not enough money");
-        texts.forEach((step, text) -> assertThat(after(step.jobType, job())).as(step.jobType).containsEntry("errorInformation", text));
+
+        assertThat(after(step.jobType, job())).containsEntry("errorInformation", "Not enough money");
     }
 
     @Test
     void aBillPaymentIsSent() {
         answer(PROVIDER, 200, state("\"status\":\"pending\""));
 
-        assertThat(after("billsPayment", job())).isEqualTo(job());
+        assertThat(after("billsPayment", job())).isEqualTo(job("paymentTransferRetry", -1));
         assertThat(messages()).isEmpty();
         assertThat(received()).containsExactly(
                 toProvider("/accounts/MSISDN/+27710101999/bills/24450523/payments", "{\"amountPaid\":\"100.10\",\"currency\":\"USD\"}"));
@@ -451,9 +397,9 @@ class WorkersTest extends GsmaRecording {
 
     @ParameterizedTest
     @CsvSource({ "billsPayment, the transaction's, https://gsma.example/bills/payment/callback/the transaction's",
-            "createAccountLink, the transaction's, https://gsma.example/links/callback/the transaction's", "createDebitMandate, , ",
-            "initiateTransfer, the transaction's, " })
-    void today_notEveryStepSendsAnIdAndACallbackAddress(String jobType, String id, String callback) {
+            "createAccountLink, the transaction's, https://gsma.example/links/callback/the transaction's",
+            "createDebitMandate, the transaction's, ", "initiateTransfer, the transaction's, " })
+    void eachStepSendsTheTransactionsIdAndSomeACallbackAddress(String jobType, String id, String callback) {
         run(jobType, job());
 
         LoggedRequest sent = requests(jobType.equals("initiateTransfer") ? CHANNEL : PROVIDER).getFirst();
