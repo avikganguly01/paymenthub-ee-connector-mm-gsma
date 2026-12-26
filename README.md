@@ -58,8 +58,8 @@ IDs. With `security.jws.enable=true` channel checks no repeats: see "Repeating a
 
 ## How a step fails
 
-`sendTimeoutChannel`, `sendFailureChannel` and `sendConfirmationChannel` only write a line to the log. The other job
-workers follow core's
+`sendTimeoutChannel`, `sendFailureChannel` and `sendConfirmationChannel` do nothing but complete their job. The other
+job workers follow core's
 [How a step fails](https://github.com/avikganguly01/paymenthub-ee-core/blob/lite/README.md#how-a-step-fails): three
 tries in all, 10 and then 60 seconds apart.
 
@@ -72,8 +72,7 @@ tries in all, 10 and then 60 seconds apart.
 
 ## What a person does with a stopped job
 
-For a deposit, a bill, a link or a mandate, read the incident first. It names the `X-CorrelationID`, which is the
-transaction ID.
+For a deposit, a bill, a link or a mandate, read the incident first. The `X-CorrelationID` is the transaction ID.
 
 ### A deposit
 
@@ -96,8 +95,8 @@ If the retry stops too, ask the provider about that ID before you finish the ins
 ## Known limits
 
 - `transactionState` finds nothing, because channel has no `/channel/requeststates/{id}`.
-- A workflow that hears no result in time, for example because a callback doesn't come, ends in its timeout branch. The
-  payer's money stays held there until someone releases it.
+- A workflow that hears no result in time, for example because a callback doesn't come, ends in its timeout branch. If
+  the payer's money is held by then, it stays held until someone releases it.
 
 ## Settings
 

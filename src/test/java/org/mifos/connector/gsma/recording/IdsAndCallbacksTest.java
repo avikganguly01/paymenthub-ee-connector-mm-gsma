@@ -44,6 +44,17 @@ class IdsAndCallbacksTest extends GsmaRecording {
                 .map(request -> request.getHeader("X-CorrelationID")).toList();
     }
 
+    @Test
+    void aLinkCarriesTheTransactionId() {
+        answer(PROVIDER, 202, state(PENDING));
+
+        run("createAccountLink", job());
+        run("createAccountLink", job());
+
+        assertThat(requests(PROVIDER)).extracting(request -> request.getHeader("X-CorrelationID")).containsExactly(transactionId,
+                transactionId);
+    }
+
     /** With the transaction's, a payment by the same workflow would count as a repeat of the quote. */
     @Test
     void aQuoteHasItsOwnIdOnEveryTry() {
