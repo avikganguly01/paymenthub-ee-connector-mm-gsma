@@ -251,6 +251,7 @@ class EndpointsTest extends GsmaRecording {
     @Test
     void aPaidBillIsAnnounced() {
         sent("billsPayment", 200);
+        providerStores("payments/p-1", "{\"amountPaid\":\"100.10\"}");
 
         assertThat(callBack("/bills/payment/callback", COMPLETED)).isEqualTo("200");
         assertThat(messages()).containsExactly("transfer-message " + transactionId, "transferResponse " + transactionId);
@@ -261,6 +262,7 @@ class EndpointsTest extends GsmaRecording {
     @Test
     void aFailedBillIsAnnounced() {
         sent("billsPayment", 200);
+        providerStores("errors/e-1", REFUSAL);
 
         assertThat(callBack("/bills/payment/callback", FAILED)).isEqualTo("200");
         assertThat(messages()).containsExactly("transferResponse " + transactionId);
@@ -271,6 +273,7 @@ class EndpointsTest extends GsmaRecording {
     @Test
     void aFailedBillIsAnnouncedWithItsReason() {
         sent("billsPayment", 200);
+        providerStores("errors/e-1", REFUSAL);
 
         callBack("/bills/payment/callback", FAILED);
 
@@ -292,6 +295,7 @@ class EndpointsTest extends GsmaRecording {
     @Test
     void aFailedLinkIsAnnounced() {
         sent("createAccountLink", 202);
+        providerStores("errors/e-1", REFUSAL);
 
         assertThat(callBack("/links/callback", FAILED)).isEqualTo("200");
         assertThat(messages()).containsExactly("linkResponse " + transactionId);
@@ -320,6 +324,7 @@ class EndpointsTest extends GsmaRecording {
     @CsvSource({ "billsPayment, 200, /bills/payment/callback", "createAccountLink, 202, /links/callback" })
     void aCallbackThatZeebeDoesNotTakeIsAnsweredWithAnError(String jobType, int status, String path) {
         sent(jobType, status);
+        providerStores("errors/e-1", REFUSAL);
         ZEEBE.failMessages(Status.Code.UNAVAILABLE);
 
         assertThat(send("PUT", path + "/" + transactionId, state(FAILED)).statusCode()).isGreaterThanOrEqualTo(500);
@@ -335,6 +340,7 @@ class EndpointsTest extends GsmaRecording {
     @ParameterizedTest
     @CsvSource({ "/bills/payment/callback, transferResponse", "/links/callback, linkResponse" })
     void onlyAFailureOrAResultIsAnnounced(String path, String message) {
+        providerStores("errors/e-1", "{\"errorCategory\":\"BusinessRule\",\"errorCode\":\"x\",\"errorDescription\":\"No reason given\"}");
         assertThat(callBack(path, "\"status\":\"pending\",\"error\":" + REFUSAL)).isEqualTo("200");
         assertThat(callBack(path, "\"status\":\"unknown\"")).isEqualTo("500");
         assertThat(callBack(path, "\"error\":" + REFUSAL)).isEqualTo("500");
@@ -402,8 +408,10 @@ class EndpointsTest extends GsmaRecording {
         List.of("checkAccountStatus", "billsPayment", "createAccountLink", "quote-gsma-payer", "initiateTransfer", "transactionState")
                 .forEach(jobType -> run(jobType, job()));
         sent("billsPayment", 200);
+        providerStores("payments/p-1", "{\"amountPaid\":\"100.10\"}");
         callBack("/bills/payment/callback", COMPLETED);
         sent("createAccountLink", 202);
+        providerStores("errors/e-1", REFUSAL);
         callBack("/links/callback", FAILED);
 
         assertThat(ZEEBE.messages())

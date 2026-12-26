@@ -65,16 +65,15 @@ public class LinkService {
                 account + "/{identifierType}/{identifier}/links", PaymentRequest.type(destination), destination.getPartyIdentifier());
     }
 
-    /** The provider's callback for a link. */
-    public void created(String id, RequestStateDTO state) {
-        switch (String.valueOf(state.getStatus())) {
-            case "completed" -> announce(id, provider.result(LinksDTO.class, id));
-            case "failed" -> announceFailure(id, WorkflowMessages.reason(state.getError()));
-            case "pending" -> {
-                // another callback follows
-            }
+    /** The provider's callback for a link. False if the provider doesn't confirm a result yet. */
+    public boolean created(String id, RequestStateDTO state) {
+        return switch (String.valueOf(state.getStatus())) {
+            case "completed", "failed" -> provider.confirm(id, () -> reference(id, provider.result(LinksDTO.class, id)),
+                    reference -> announce(id, reference), reason -> announceFailure(id, reason));
+            // another callback follows
+            case "pending" -> true;
             default -> throw new TryAgainException("The callback for " + id + " has no known status");
-        }
+        };
     }
 
     public Map<String, Object> link(Map<String, Object> variables) throws JsonProcessingException {
@@ -83,7 +82,7 @@ public class LinkService {
         Map<String, Object> counted = counted(variables);
         Answer answer = create(transactionId, PaymentRequest.read(objectMapper, variables), payeeInitiated);
         if (answer.finished()) {
-            announce(transactionId, objectMapper.readValue(answer.json(), LinksDTO.class));
+            announce(transactionId, reference(transactionId, objectMapper.readValue(answer.json(), LinksDTO.class)));
         }
         return counted;
     }
@@ -94,11 +93,15 @@ public class LinkService {
         return counted(variables);
     }
 
-    private void announce(String transactionId, LinksDTO link) {
+    private static String reference(String transactionId, LinksDTO link) {
         if (!StringUtils.hasText(link.getLinkReference())) {
             throw new TryAgainException("The provider's link for " + transactionId + " has no reference");
         }
-        workflowMessages.publish(LINK_RESPONSE, transactionId, Map.of(LINK_CREATE_FAILED, false, LINK_REFERENCE, link.getLinkReference()));
+        return link.getLinkReference();
+    }
+
+    private void announce(String transactionId, String reference) {
+        workflowMessages.publish(LINK_RESPONSE, transactionId, Map.of(LINK_CREATE_FAILED, false, LINK_REFERENCE, reference));
     }
 
     private void announceFailure(String transactionId, Object reason) {

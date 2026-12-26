@@ -13,6 +13,8 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.mifos.connector.common.gsma.dto.ResponseLinkDTO;
 import org.mifos.connector.common.webclient.RestClients;
@@ -20,6 +22,8 @@ import org.mifos.connector.common.worker.CannotRetryException;
 import org.mifos.connector.common.worker.TransactionFailedException;
 import org.mifos.connector.common.worker.TryAgainException;
 import org.mifos.connector.gsma.config.GsmaProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -44,6 +48,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Component
 public class ProviderClient {
 
+    private static final Logger logger = LoggerFactory.getLogger(ProviderClient.class);
     private static final Set<String> CATEGORIES = Set.of("BusinessRule", "Validation", "Identification");
     /** The status of a request. Even a completed one is not the created object itself. */
     private static final Set<String> REQUEST_STATES = Set.of("pending", "completed");
@@ -155,6 +160,25 @@ public class ProviderClient {
         }
         return read(type, new Reply(200, HttpHeaders.EMPTY, first.json(), parse(first.json())),
                 "the question for the result of " + correlationId);
+    }
+
+    /**
+     * For a callback, which is only a hint: asks the question and hands on the result, or the reason of a refusal.
+     * False, and a line in the log, if the provider has neither yet. What can't be handed on is still an exception.
+     */
+    public <T> boolean confirm(String correlationId, Supplier<T> question, Consumer<T> result, Consumer<Object> refusal) {
+        T answer;
+        try {
+            answer = question.get();
+        } catch (TransactionFailedException refused) {
+            refusal.accept(refused.variables().get("errorInformation"));
+            return true;
+        } catch (TryAgainException unknown) {
+            logger.warn("The callback for {} is not confirmed: {}", correlationId, unknown.getMessage());
+            return false;
+        }
+        result.accept(answer);
+        return true;
     }
 
     /** What the first request with this ID led to, or what is known of it so far. */

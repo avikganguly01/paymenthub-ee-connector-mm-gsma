@@ -123,6 +123,12 @@ abstract class GsmaRecording {
                 .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body)));
     }
 
+    /** What the provider has stored for any ID. */
+    static void providerStores(String link, String body) {
+        answer(PROVIDER, "/mm/responses/.*", 200, "{\"link\":\"" + link + "\"}");
+        answer(PROVIDER, "/mm/" + link, 200, body);
+    }
+
     /** The server takes the request, and the connection ends without an answer. */
     static void noAnswer(WireMockServer server, String url) {
         server.stubFor(any(urlMatching(url)).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));

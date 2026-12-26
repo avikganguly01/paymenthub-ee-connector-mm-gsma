@@ -23,6 +23,10 @@ class SignedRequestsTest extends GsmaRecording {
         answer(PROVIDER, "/mm/responses/.*", 200, "{\"link\":\"transactions/ref-0\"}");
         answer(PROVIDER, "/mm/transactions/ref-0", 200, "{\"transactionReference\":\"r\"}");
 
+        if (method.equals("PUT")) {
+            providerStores("errors/e-1", REFUSAL);
+        }
+
         String body = switch (method) {
             case "POST" -> CHANNEL_REQUEST;
             case "PUT" -> "{\"status\":\"failed\"}";

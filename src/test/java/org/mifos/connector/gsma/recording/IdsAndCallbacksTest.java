@@ -212,10 +212,13 @@ class IdsAndCallbacksTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @CsvSource({ "/bills/payment/callback/, transferResponse", "/links/callback/, linkResponse" })
-    void aCallbackNeedsNothingFromTheCopyThatSent(String path, String message) {
-        answer(PROVIDER, "/mm/responses/" + transactionId, 200, "{\"link\":\"links/l-1\"}");
-        answer(PROVIDER, "/mm/links/l-1", 200, "{\"linkReference\":\"link-1\"}");
+    @CsvSource(delimiter = '|', textBlock = """
+            /bills/payment/callback/ | transferResponse | {"amountPaid":"100.10"}
+            /links/callback/         | linkResponse     | {"linkReference":"link-1"}
+            """)
+    void aCallbackNeedsNothingFromTheCopyThatSent(String path, String message, String stored) {
+        answer(PROVIDER, "/mm/responses/" + transactionId, 200, "{\"link\":\"things/1\"}");
+        answer(PROVIDER, "/mm/things/1", 200, stored);
 
         assertThat(callBack(path + transactionId, "\"status\":\"completed\"")).isEqualTo(200);
         assertThat(messages()).contains(message + " " + transactionId);
@@ -232,6 +235,7 @@ class IdsAndCallbacksTest extends GsmaRecording {
 
     @Test
     void aRepeatedCallbackIsFine() {
+        providerStores("errors/e-1", REFUSAL);
         ZEEBE.failMessages(Status.Code.ALREADY_EXISTS);
 
         assertThat(callBack("/bills/payment/callback/" + transactionId, FAILED)).isEqualTo(200);
@@ -239,6 +243,7 @@ class IdsAndCallbacksTest extends GsmaRecording {
 
     @Test
     void aCallbackWaitsForTheWorkflow() {
+        providerStores("errors/e-1", REFUSAL);
         callBack("/bills/payment/callback/" + transactionId, FAILED);
 
         assertThat(ZEEBE.messages()).extracting(Message::messageId, Message::timeToLive)

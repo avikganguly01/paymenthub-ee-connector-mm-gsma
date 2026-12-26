@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import org.mifos.connector.common.gsma.dto.RequestStateDTO;
 import org.mifos.connector.gsma.account.BillService;
 import org.mifos.connector.gsma.account.LinkService;
@@ -41,12 +41,12 @@ class CallbackController {
         receive(id, body, response, links::created);
     }
 
-    private void receive(String id, InputStream body, HttpServletResponse response, BiConsumer<String, RequestStateDTO> receiver)
+    private void receive(String id, InputStream body, HttpServletResponse response, BiPredicate<String, RequestStateDTO> receiver)
             throws IOException {
         RequestStateDTO state = PaymentRequest.read(objectMapper, new String(body.readAllBytes(), UTF_8), RequestStateDTO.class);
         // our IDs have only these
         Assert.isTrue(id.matches("[\\w-]+"), "Not one of our IDs");
-        receiver.accept(id, state);
-        send(response, 200, "application/json", null);
+        // 503: the provider may call again
+        send(response, receiver.test(id, state) ? 200 : 503, "application/json", null);
     }
 }

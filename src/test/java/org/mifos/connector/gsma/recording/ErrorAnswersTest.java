@@ -81,6 +81,7 @@ class ErrorAnswersTest extends GsmaRecording {
 
         assertThat(send("POST", "/bills/payment", CHANNEL_REQUEST, "Content-Type", type, "Accept", "application/xml").statusCode())
                 .isEqualTo(202);
+        providerStores("errors/e-1", REFUSAL);
         assertThat(send("PUT", "/bills/payment/callback/" + transactionId, DONE, "Content-Type", type).statusCode()).isEqualTo(200);
         assertThat(messages()).containsExactly("transferResponse " + transactionId);
     }
@@ -90,6 +91,9 @@ class ErrorAnswersTest extends GsmaRecording {
             "PUT, /links/callback/client-1/, 200" })
     void aSlashAtTheEndDoesNotMatter(String method, String path, int status) {
         answer(PROVIDER, 202, state("\"status\":\"pending\""));
+        if (method.equals("PUT")) {
+            providerStores("errors/e-1", REFUSAL);
+        }
 
         assertThat(send(method, path, method.equals("PUT") ? DONE : CHANNEL_REQUEST).statusCode()).isEqualTo(status);
     }

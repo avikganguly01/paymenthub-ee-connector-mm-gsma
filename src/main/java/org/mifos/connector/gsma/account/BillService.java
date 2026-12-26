@@ -77,16 +77,23 @@ public class BillService {
                 PaymentRequest.party(request.getPayee(), "payee").getPartyIdentifier());
     }
 
-    /** The provider's callback for a payment. */
-    public void paid(String id, RequestStateDTO state) {
-        switch (String.valueOf(state.getStatus())) {
-            case "completed" -> workflowMessages.paid(id);
-            case "failed" -> workflowMessages.notPaid(id, WorkflowMessages.reason(state.getError()));
-            case PENDING -> {
-                // another callback follows
-            }
+    /** The provider's callback for a payment. False if the provider doesn't confirm a result yet. */
+    public boolean paid(String id, RequestStateDTO state) {
+        return switch (String.valueOf(state.getStatus())) {
+            case "completed", "failed" -> provider.confirm(id, () -> storedPayment(id), payment -> workflowMessages.paid(id),
+                    reason -> workflowMessages.notPaid(id, reason));
+            // another callback follows
+            case PENDING -> true;
             default -> throw new TryAgainException("The callback for " + id + " has no known status");
+        };
+    }
+
+    private JsonNode storedPayment(String id) {
+        JsonNode payment = provider.result(JsonNode.class, id);
+        if (!isPaid(id, payment)) {
+            throw new TryAgainException("The provider's payment for " + id + " is still pending");
         }
+        return payment;
     }
 
     public Map<String, Object> payment(Map<String, Object> variables) throws JsonProcessingException {
