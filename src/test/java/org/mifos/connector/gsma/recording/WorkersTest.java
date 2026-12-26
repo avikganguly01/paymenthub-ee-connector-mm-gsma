@@ -3,6 +3,7 @@ package org.mifos.connector.gsma.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -163,8 +164,7 @@ class WorkersTest extends GsmaRecording {
     }
 
     /**
-     * {@link #theErrorTextIsTheProvidersDescription} has the texts. Core's StepHandler will set both variables in any
-     * step.
+     * {@link #theErrorTextIsTheProvidersDescription} has the texts. Core's StepHandler sets both variables in any step.
      */
     private static Map<String, Object> withoutErrorText(Map<String, Object> variables) {
         variables.keySet().removeAll(List.of("errorCode", "errorInformation"));
@@ -353,6 +353,15 @@ class WorkersTest extends GsmaRecording {
         assertThat(messages()).isEmpty();
         assertThat(ZEEBE.started()).isEmpty();
         assertThat(received()).isEmpty();
+    }
+
+    @Test
+    void anUnreadableChannelRequestStaysOutOfTheIncident() {
+        Outcome outcome = ZEEBE.run("payeeProcess", job("channelRequest", "{\"payer\":Jane"));
+
+        assertThat(outcome.backoff()).isEqualTo(Duration.ofSeconds(10));
+        assertThat(outcome.message()).isEqualTo("Unreadable JSON");
+        assertThat(ZEEBE.started()).isEmpty();
     }
 
     @Test

@@ -15,9 +15,9 @@ import org.springframework.validation.annotation.Validated;
  * </p>
  *
  * <p>
- * Every value is required, as it was when it was a bare {@code @Value} field. {@code @Valid} carries the check into the
- * two groups, so deleting a whole section stops startup with a message naming the property, instead of leaving the
- * group null and failing later with a NullPointerException that names nothing.
+ * Every value is required. {@code @Valid} carries the check into the two groups, so deleting a whole section stops
+ * startup with a message naming the property, instead of leaving the group null and failing later with a
+ * NullPointerException that names nothing.
  * </p>
  *
  * @param api

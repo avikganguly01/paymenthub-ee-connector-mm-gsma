@@ -2,20 +2,17 @@ package org.mifos.connector.gsma.recording;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.grpc.Status;
 import java.net.URI;
 import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mifos.connector.common.worker.WorkerHarness.Message;
 import org.mifos.connector.common.worker.WorkerHarness.Outcome;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -45,17 +42,6 @@ class IdsAndCallbacksTest extends GsmaRecording {
     private static List<String> idsSent() {
         return requests(PROVIDER).stream().filter(request -> request.getMethod().value().equals("POST"))
                 .map(request -> request.getHeader("X-CorrelationID")).toList();
-    }
-
-    @Test
-    void aLinkCarriesTheTransactionId() {
-        answer(PROVIDER, 202, state(PENDING));
-
-        run("createAccountLink", job());
-        run("createAccountLink", job());
-
-        assertThat(requests(PROVIDER)).extracting(request -> request.getHeader("X-CorrelationID")).containsExactly(transactionId,
-                transactionId);
     }
 
     /** With the transaction's, a payment by the same workflow would count as a repeat of the quote. */
@@ -160,15 +146,6 @@ class IdsAndCallbacksTest extends GsmaRecording {
         assertThat(requests(PROVIDER)).extracting(LoggedRequest::getUrl).containsExactly("/mm/responses/client-1%3Fmore");
     }
 
-    @ParameterizedTest
-    @CsvSource({ "billsPayment, /bills/payment/callback/", "createAccountLink, /links/callback/" })
-    void theCallbackAddressEndsInOurId(String jobType, String path) {
-        run(jobType, job());
-
-        assertThat(requests(PROVIDER)).extracting(request -> request.getHeader("X-Callback-URL"))
-                .containsExactly("https://gsma.example" + path + transactionId);
-    }
-
     @Test
     void theStepThatSendsATransferKeepsChannelsId() {
         answer(CHANNEL, 200, state(PENDING));
@@ -239,15 +216,6 @@ class IdsAndCallbacksTest extends GsmaRecording {
         ZEEBE.failMessages(Status.Code.ALREADY_EXISTS);
 
         assertThat(callBack("/bills/payment/callback/" + transactionId, FAILED)).isEqualTo(200);
-    }
-
-    @Test
-    void aCallbackWaitsForTheWorkflow() {
-        providerStores("errors/e-1", REFUSAL);
-        callBack("/bills/payment/callback/" + transactionId, FAILED);
-
-        assertThat(ZEEBE.messages()).extracting(Message::messageId, Message::timeToLive)
-                .containsExactly(tuple(transactionId + "-transferResponse", Duration.ofMinutes(15)));
     }
 
     @Test

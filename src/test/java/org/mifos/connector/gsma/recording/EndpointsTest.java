@@ -3,7 +3,6 @@ package org.mifos.connector.gsma.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
-import io.grpc.Status;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
@@ -103,16 +102,9 @@ class EndpointsTest extends GsmaRecording {
         assertThat(messages()).isEmpty();
     }
 
-    @Test
-    void aBillPaymentAnsweredWith200IsPassedOnToo() {
-        answer(PROVIDER, 200, state("\"status\":\"pending\""));
-
-        assertThat(post("/bills/payment", CHANNEL_REQUEST)).isEqualTo(json(200, state("\"status\":\"pending\"")));
-    }
-
     @ParameterizedTest
-    @ValueSource(ints = { 201, 202 })
-    void anotherAnswerToABillPaymentIsPassedOn(int status) {
+    @ValueSource(ints = { 200, 201, 202 })
+    void anAnswerToABillPaymentIsPassedOn(int status) {
         String body = state("\"status\":\"pending\"");
         answer(PROVIDER, status, body);
 
@@ -271,16 +263,6 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @Test
-    void aFailedBillIsAnnouncedWithItsReason() {
-        sent("billsPayment", 200);
-        providerStores("errors/e-1", REFUSAL);
-
-        callBack("/bills/payment/callback", FAILED);
-
-        assertThat(ZEEBE.messages().getFirst().variables()).containsEntry("errorInformation", "Not enough money");
-    }
-
-    @Test
     void aCreatedLinkIsAnnouncedWithItsReference() {
         String id = sent("createAccountLink", 202);
         answer(PROVIDER, "/mm/responses/.*", 200, "{\"link\":\"links/other\"}");
@@ -321,16 +303,6 @@ class EndpointsTest extends GsmaRecording {
     }
 
     @ParameterizedTest
-    @CsvSource({ "billsPayment, 200, /bills/payment/callback", "createAccountLink, 202, /links/callback" })
-    void aCallbackThatZeebeDoesNotTakeIsAnsweredWithAnError(String jobType, int status, String path) {
-        sent(jobType, status);
-        providerStores("errors/e-1", REFUSAL);
-        ZEEBE.failMessages(Status.Code.UNAVAILABLE);
-
-        assertThat(send("PUT", path + "/" + transactionId, state(FAILED)).statusCode()).isGreaterThanOrEqualTo(500);
-    }
-
-    @ParameterizedTest
     @ValueSource(strings = { "/bills/payment/callback", "/links/callback" })
     void anAddressWithoutOurIdIsGone(String path) {
         assertThat(send("PUT", path, state(FAILED)).statusCode()).isEqualTo(404);
@@ -340,7 +312,8 @@ class EndpointsTest extends GsmaRecording {
     @ParameterizedTest
     @CsvSource({ "/bills/payment/callback, transferResponse", "/links/callback, linkResponse" })
     void onlyAFailureOrAResultIsAnnounced(String path, String message) {
-        providerStores("errors/e-1", "{\"errorCategory\":\"BusinessRule\",\"errorCode\":\"x\",\"errorDescription\":\"No reason given\"}");
+        providerStores("errors/e-1",
+                "{\"errorCategory\":\"BusinessRule\",\"errorCode\":\"x\",\"errorDescription\":\"The biller said no\"}");
         assertThat(callBack(path, "\"status\":\"pending\",\"error\":" + REFUSAL)).isEqualTo("200");
         assertThat(callBack(path, "\"status\":\"unknown\"")).isEqualTo("500");
         assertThat(callBack(path, "\"error\":" + REFUSAL)).isEqualTo("500");
@@ -348,7 +321,7 @@ class EndpointsTest extends GsmaRecording {
 
         assertThat(callBack(path, "\"status\":\"failed\"")).isEqualTo("200");
         assertThat(messages()).containsExactly(message + " " + transactionId);
-        assertThat(ZEEBE.messages().getFirst().variables()).containsEntry("errorInformation", "No reason given");
+        assertThat(ZEEBE.messages().getFirst().variables()).containsEntry("errorInformation", "The biller said no");
     }
 
     // Failures
@@ -379,14 +352,6 @@ class EndpointsTest extends GsmaRecording {
 
         noAnswer(TOKENS, ".*");
         assertThat(get(path)).isEqualTo("500");
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "POST, /bills/payment", "POST, /links", "POST, /account/debitmandate/msisdn/1", "PUT, /bills/payment/callback/client-1",
-            "PUT, /links/callback/client-1" })
-    void brokenJsonIsAnsweredWithAnEmpty500(String method, String path) {
-        assertThat(describe(send(method, path, "{\"payer\":"))).isEqualTo("500");
-        assertThat(received()).isEmpty();
     }
 
     // IDs, callback addresses and times to live

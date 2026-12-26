@@ -1,7 +1,9 @@
 package org.mifos.connector.gsma.zeebe;
 
+import static org.mifos.connector.common.worker.StepHandler.step;
 import static org.mifos.connector.gsma.zeebe.ZeebeVariables.QUOTE_SWITCH_RESULT;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.client.ZeebeClient;
 import jakarta.annotation.PostConstruct;
@@ -9,6 +11,7 @@ import java.util.Map;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.mojaloop.dto.QuoteSwitchRequestDTO;
 import org.mifos.connector.common.mojaloop.type.AmountType;
+import org.mifos.connector.common.worker.JobVariables;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,24 +38,8 @@ public class ZeebeWorkers {
     @PostConstruct
     public void setupWorkers() {
 
-        zeebeClient.newWorker().jobType("payeeProcess").handler((client, job) -> {
-            logger.info("Job '{}' started from process '{}' with key {}", job.getType(), job.getBpmnProcessId(), job.getKey());
-
-            Map<String, Object> variables = job.getVariablesAsMap();
-            TransactionChannelRequestDTO channelRequest = objectMapper.readValue(JobVariables.requiredText(variables, "channelRequest"),
-                    TransactionChannelRequestDTO.class);
-
-            QuoteSwitchRequestDTO quoteRequest = new QuoteSwitchRequestDTO();
-            quoteRequest.setAmount(channelRequest.getAmount());
-            quoteRequest.setPayee(channelRequest.getPayee());
-            quoteRequest.setPayer(channelRequest.getPayer());
-            quoteRequest.setAmountType(AmountType.SEND);
-
-            variables.put(QUOTE_SWITCH_RESULT, quoteRequest);
-            zeebeProcessStarter.startZeebeWorkflow("gsma_payee_process", variables);
-
-            client.newCompleteCommand(job.getKey()).send().join();
-        }).name("payeeProcess").maxJobsActive(workerMaxJobs).open();
+        zeebeClient.newWorker().jobType("payeeProcess").handler(step(this::startPayeeProcess, null)).name("payeeProcess")
+                .maxJobsActive(workerMaxJobs).open();
 
         zeebeClient.newWorker().jobType("sendTimeoutChannel").handler((client, job) -> {
             logger.info("Job '{}' started from process '{}' with key {}", job.getType(), job.getBpmnProcessId(), job.getKey());
@@ -72,5 +59,20 @@ public class ZeebeWorkers {
             client.newCompleteCommand(job.getKey()).send().join();
         }).name("sendConfirmationChannel").maxJobsActive(workerMaxJobs).open();
 
+    }
+
+    private Map<String, Object> startPayeeProcess(Map<String, Object> variables) throws JsonProcessingException {
+        TransactionChannelRequestDTO channelRequest = objectMapper.readValue(JobVariables.requiredText(variables, "channelRequest"),
+                TransactionChannelRequestDTO.class);
+
+        QuoteSwitchRequestDTO quoteRequest = new QuoteSwitchRequestDTO();
+        quoteRequest.setAmount(channelRequest.getAmount());
+        quoteRequest.setPayee(channelRequest.getPayee());
+        quoteRequest.setPayer(channelRequest.getPayer());
+        quoteRequest.setAmountType(AmountType.SEND);
+
+        variables.put(QUOTE_SWITCH_RESULT, quoteRequest);
+        zeebeProcessStarter.startZeebeWorkflow("gsma_payee_process", variables);
+        return Map.of();
     }
 }

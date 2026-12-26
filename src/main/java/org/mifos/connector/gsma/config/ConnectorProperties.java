@@ -16,4 +16,9 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "camel")
 public record ConnectorProperties(@NotBlank String host, @NotNull Boolean disableSsl) {
+
+    public ConnectorProperties {
+        // the callback paths are added to it, and the provider knows no address with //
+        host = host == null ? null : host.replaceFirst("/$", "");
+    }
 }

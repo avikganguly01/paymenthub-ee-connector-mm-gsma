@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
 import org.mifos.connector.common.gsma.dto.QuotesDTO;
-import org.mifos.connector.common.worker.CannotRetryException;
 import org.mifos.connector.common.worker.JobVariables;
 import org.mifos.connector.common.worker.TryAgainException;
 import org.mifos.connector.gsma.provider.ProviderClient;
@@ -42,7 +41,8 @@ public class QuoteService {
 
     public Map<String, Object> quote(Map<String, Object> variables) throws JsonProcessingException {
         String transactionId = JobVariables.requiredAsText(variables, TRANSACTION_ID);
-        GSMATransaction transfer = transfer(JobVariables.requiredText(variables, GSMA_CHANNEL_REQUEST));
+        GSMATransaction transfer = PaymentRequest.read(objectMapper, JobVariables.requiredText(variables, GSMA_CHANNEL_REQUEST),
+                GSMATransaction.class);
         QuotesDTO request = new QuotesDTO();
         request.setRequestDate(Instant.now().toString());
         request.setCreditParty(transfer.getCreditParty());
@@ -65,15 +65,6 @@ public class QuoteService {
         result.put(GSMA_QUOTE_FAILED, false);
         workflowMessages.publish(GSMA_QUOTE_RESPONSE, transactionId, result);
         return counted(variables);
-    }
-
-    @SuppressWarnings("checkstyle:AvoidHidingCauseException") // its text can quote the request
-    private GSMATransaction transfer(String channelRequest) {
-        try {
-            return objectMapper.readValue(channelRequest, GSMATransaction.class);
-        } catch (JsonProcessingException unreadable) {
-            throw new CannotRetryException("Zeebe variable '" + GSMA_CHANNEL_REQUEST + "' is not readable");
-        }
     }
 
     public Map<String, Object> failed(Map<String, Object> variables) {

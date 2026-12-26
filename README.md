@@ -6,10 +6,12 @@ A Payment Hub EE connector that talks to mobile money providers using the GSMA M
 
 ## What it does
 
-- Sends money transfers and deposits to mobile money accounts through the GSMA Mobile Money API.
+- Has channel make money transfers and deposits to mobile money accounts.
+- Sends bills, links, mandates, quotes, reversals and authorization codes to the provider through the GSMA Mobile Money
+  API.
 - Gets an OAuth access token from the provider and reuses it until it expires.
-- Looks up account details such as status, name, and balance for a given identifier.
 - Checks the state of a transaction and tracks it with correlation IDs.
+- `checkAccountStatus` asks nobody and reports every account as found.
 - Handles provider callbacks and reports the result back into the payment flow.
 - Runs as Zeebe workers so the steps fit into a Camunda/Zeebe business process.
 
@@ -17,8 +19,8 @@ A Payment Hub EE connector that talks to mobile money providers using the GSMA M
 
 Payment Hub EE runs payment flows as Zeebe (Camunda) workflows. This connector is the piece that
 speaks to GSMA mobile money operators. When a workflow reaches a step that needs a mobile money
-action, a Zeebe worker in this connector picks up the job, calls the operator's GSMA API, and returns
-the outcome to the workflow so it can move on.
+action, a Zeebe worker in this connector picks up the job, calls the operator's GSMA API or, for a
+transfer or a deposit, channel, and returns the outcome to the workflow so it can move on.
 
 ## Tech stack
 
@@ -39,6 +41,12 @@ Set these three. The connector does not start while one is missing or empty.
 | `GSMA_AUTH_CLIENT_KEY` | `gsma.auth.client-key` |
 | `GSMA_AUTH_CLIENT_SECRET` | `gsma.auth.client-secret` |
 
+Let open payments finish, and stop every old copy before you start the first new one, because the two versions don't
+share callback addresses or IDs.
+
+If you set `ZEEBE_CLIENT_TTL` or `CAMEL_SERVER_PORT`, see "Settings": the first must be above 5 minutes, and the port
+is now set with `PORT`.
+
 The provider's certificate is always checked. See "Certificates".
 
 ## Upgrade channel first
@@ -50,26 +58,46 @@ IDs. With `security.jws.enable=true` channel checks no repeats: see "Repeating a
 
 ## How a step fails
 
-The job workers follow core's [How a step fails](https://github.com/avikganguly01/paymenthub-ee-core/blob/lite/README.md#how-a-step-fails):
-three tries in all, 10 and then 60 seconds apart.
+`sendTimeoutChannel`, `sendFailureChannel` and `sendConfirmationChannel` only write a line to the log. The other job
+workers follow core's
+[How a step fails](https://github.com/avikganguly01/paymenthub-ee-core/blob/lite/README.md#how-a-step-fails): three
+tries in all, 10 and then 60 seconds apart.
 
 - Steps that move money: `initiateTransfer`, `initiateIntTransfer`, `initiatePayeeDeposit`, `billsPayment`,
   `createAccountLink` and `createDebitMandate`. If nobody knows the result after the last try, the job stops for a
   person.
 - `quote-gsma-payer`, `transactionResponse`, `validateBill` and `checkAccountStatus` report a failure to the workflow
   after the last try.
-- `transactionState` has no failure branch.
+- `transactionState` and `payeeProcess` have no failure branch: after the last try the job stops for a person.
 
-## What a person does with a stopped deposit
+## What a person does with a stopped job
 
-1. Read the incident. It names the `X-CorrelationID`, which is the transaction ID.
-2. Look for a payment with that ID in ops-app.
-3. If there is none, retry the job in Operate. After a 5xx or a 406, channel answers 409 to the same ID for 24 hours,
+For a deposit, a bill, a link or a mandate, read the incident first. It names the `X-CorrelationID`, which is the
+transaction ID.
+
+### A deposit
+
+This is for `initiateTransfer`, `initiateIntTransfer` and `initiatePayeeDeposit`.
+
+1. Look for a payment with that ID in ops-app.
+2. If there is none, retry the job in Operate. After a 5xx or a 406, channel answers 409 to the same ID for 24 hours,
    so a retry can't get through before then.
-4. If there is a payment, don't retry. Finish the process instance by hand, according to what became of the payment.
+3. If there is a payment, don't retry. Finish the process instance by hand, according to what became of the payment.
 
 An incident that says to compare both in ops-app means that the workflow may have heard "failed" about a deposit that
 started afterwards. Don't retry it.
+
+### A bill, a link or a mandate
+
+This is for `billsPayment`, `createAccountLink` and `createDebitMandate`. Retry the job in Operate. It sends the same
+`X-CorrelationID`, and if the provider calls that a duplicate, the connector asks for the result of the first request.
+If the retry stops too, ask the provider about that ID before you finish the instance by hand.
+
+## Known limits
+
+- `transactionState` finds nothing, because channel has no `/channel/requeststates/{id}`.
+- A workflow that hears no result in time, for example because a callback doesn't come, ends in its timeout branch. The
+  payer's money stays held there until someone releases it.
 
 ## Settings
 
@@ -79,7 +107,7 @@ Any setting can also be set as an environment variable, for example `CAMEL_HOST`
 |---|---|---|
 | `server.port` (`PORT`) | 5000 | the port of the paths below |
 | `management.server.port` | 8080 | health: `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` |
-| `camel.host` | none, set it | the address under which the provider reaches this connector for its callbacks |
+| `camel.host` | none, set it | the address under which the provider reaches this connector for its callbacks, without a slash at the end |
 | `camel.disable-ssl` | `true` | `true`: calls to channel accept any certificate, and a warning at startup says so |
 | `gsma.auth.host` | the GSMA sandbox | where to get the access token |
 | `gsma.auth.client-key`, `gsma.auth.client-secret` | none, set them | the credentials for the access token |
@@ -137,6 +165,8 @@ provider's error object as its body. It means: accepted earlier, result later.
 ## About the provider
 
 - One `X-CorrelationID` stands for one request.
+- Bill, link and mandate requests of a workflow all send the transaction ID. A workflow of your own should use only one
+  of the three: a second one gets the first one's result, or stops.
 - A reversal that was refused needs a new `X-CorrelationID` to be asked for again.
 - A link with a full address in an answer isn't followed.
 - A provider without `/responses/{id}` (404) makes a refusal count as final.

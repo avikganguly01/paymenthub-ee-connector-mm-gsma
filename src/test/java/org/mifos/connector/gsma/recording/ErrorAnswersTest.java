@@ -24,7 +24,7 @@ class ErrorAnswersTest extends GsmaRecording {
     @ParameterizedTest
     @CsvSource({ "GET, /account/authcode/msisdn/1", "GET, /account/bills/msisdn/1", "POST, /bills/payment",
             "GET, /transaction/reverse/client-1" })
-    void noStackTraceLeaves(String method, String path) {
+    void aFaultIsAnsweredWithAnEmptyBody(String method, String path) {
         noAnswer(PROVIDER, ".*");
 
         HttpResponse<String> answer = send(method, path, method.equals("POST") ? CHANNEL_REQUEST : "");

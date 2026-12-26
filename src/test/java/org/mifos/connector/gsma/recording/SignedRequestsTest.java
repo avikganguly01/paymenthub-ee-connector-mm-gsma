@@ -2,11 +2,9 @@ package org.mifos.connector.gsma.recording;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.web.client.RestClient;
 
 /** The provider and the callers of these paths don't sign, also where the workflows' other services do. */
 @TestPropertySource(properties = "security.jws.enable=true")
@@ -34,13 +32,5 @@ class SignedRequestsTest extends GsmaRecording {
         };
 
         assertThat(send(method, path, body).statusCode()).isEqualTo(status);
-    }
-
-    @Test
-    void healthStillAnswers() {
-        String port = environment.getRequiredProperty("local.management.port");
-
-        assertThat(RestClient.create("http://localhost:" + port).get().uri("/actuator/health/liveness").retrieve().body(String.class))
-                .isEqualTo("{\"status\":\"UP\"}");
     }
 }

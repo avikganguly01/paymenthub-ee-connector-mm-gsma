@@ -16,7 +16,7 @@ import org.springframework.validation.annotation.Validated;
  * </p>
  *
  * <p>
- * Every value here is required, as it was when it was a bare {@code @Value} field.
+ * Every value here is required.
  * </p>
  *
  * @param broker

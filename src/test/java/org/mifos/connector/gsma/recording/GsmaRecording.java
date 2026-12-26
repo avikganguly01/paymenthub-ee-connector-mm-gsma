@@ -72,8 +72,7 @@ abstract class GsmaRecording {
     private static final ObjectMapper JSON = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
     /** Headers that don't count, and the two that have tests of their own. */
     private static final Set<String> NOT_RECORDED = Set.of("host", "user-agent", "accept", "accept-encoding", "connection",
-            "content-length", "transfer-encoding", "x-correlationid", "x-callback-url", "identifier", "identifiertype", "correlation",
-            "matched-stub-id");
+            "content-length", "transfer-encoding", "x-correlationid", "x-callback-url", "matched-stub-id");
     private static final HttpClient CLIENT = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private static final AtomicInteger TESTS = new AtomicInteger();
 
@@ -156,10 +155,7 @@ abstract class GsmaRecording {
         return "{\"serverCorrelationId\":\"" + serverId + "\"," + more + "}";
     }
 
-    /**
-     * The variables of a job; null takes one away. serverCorrelationId is among them so that a step may start to set
-     * it.
-     */
+    /** The variables of a job; null takes one away. */
     Map<String, Object> job(Object... more) {
         Map<String, Object> job = with(Map.of("transactionId", transactionId, "channelRequest", CHANNEL_REQUEST, "gsmaChannelRequest",
                 GSMA_REQUEST, "isRtpRequest", false, "serverCorrelationId", serverId), more);

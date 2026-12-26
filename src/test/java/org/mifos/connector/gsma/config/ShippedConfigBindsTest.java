@@ -93,6 +93,11 @@ class ShippedConfigBindsTest {
     }
 
     @Test
+    void aSlashAtTheEndOfTheHostIsCutOff() {
+        assertThat(new ConnectorProperties("https://gsma.example/", true).host()).isEqualTo("https://gsma.example");
+    }
+
+    @Test
     void aValueSetToNothingOnABooleanFieldStopsStartup() {
         withShippedYaml().withUserConfiguration(OnlyCamel.class).withPropertyValues("camel.disable-ssl=").run(context -> {
             assertThat(context).hasFailed();
