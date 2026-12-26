@@ -262,7 +262,8 @@ public class ProviderClient {
             return unclear(reply, question);
         }
         String code = reply.json().path("errorCode").asText();
-        return because(reply, new TransactionFailedException(code, reply.json().path("errorDescription").asText(code)));
+        String description = reply.json().path("errorDescription").asText("");
+        return because(reply, new TransactionFailedException(code, StringUtils.hasText(description) ? description : code));
     }
 
     private static RuntimeException unclear(Reply reply, String question) {

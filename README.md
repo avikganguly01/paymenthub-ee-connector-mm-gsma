@@ -143,7 +143,8 @@ provider's error object as its body. It means: accepted earlier, result later.
 - A callback for a bill or a link makes the connector ask the provider for the result at `/responses/{id}`. The workflow
   hears that result, not the one in the callback. While the provider has no clear result, the callback is answered
   with 503. A provider without `/responses/{id}` can't confirm anything: its accepted bills and links are never
-  announced, and the workflow ends in its timeout branch.
+  announced, and the workflow goes on as if no callback had come.
+- Only the provider needs to reach the two callback paths. Close them to everybody else in your network or gateway.
 - If the provider answers `/responses/{id}` with anything but 200 or 404, a refusal on the reversal or the
   authorization code path becomes a 500, because nobody knows what the first request did.
 - A customer who declines (`RequestDeclined`, 401) counts as unclear. The job ends with a person.

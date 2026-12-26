@@ -103,6 +103,17 @@ class CallbackCheckTest extends GsmaRecording {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = { "\"\"", "null" })
+    void aFailureWithoutADescriptionHasItsCode(String description) {
+        providerStores("errors/e-1", "{\"errorCategory\":\"BusinessRule\",\"errorCode\":\"x\",\"errorDescription\":" + description + "}");
+
+        callBack(BILL, "failed");
+
+        assertThat(ZEEBE.messages()).singleElement().extracting(Message::variables)
+                .isEqualTo(Map.of("transactionFailed", true, "errorInformation", "x"));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = { BILL, LINK })
     void aPendingCallbackAsksNothing(String path) {
         assertThat(callBack(path, "pending").statusCode()).isEqualTo(200);
